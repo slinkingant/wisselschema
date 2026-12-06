@@ -1,5 +1,5 @@
 // Service worker: app werkt offline. Verhoog VERSION bij elke nieuwe release.
-const VERSION = 'wisselschema-v12';
+const VERSION = 'wisselschema-v13';
 const ASSETS = [
   './',
   './index.html',
@@ -26,21 +26,18 @@ self.addEventListener('activate', (e) => {
   );
 });
 
-// Stale-while-revalidate: direct uit cache, op de achtergrond bijwerken.
+// Netwerk eerst (zo krijgt iedereen meteen de nieuwste versie, ook wie een gedeelde link opent);
+// zonder internet valt de app terug op de bewaarde versie.
 self.addEventListener('fetch', (e) => {
   const req = e.request;
   if (req.method !== 'GET' || new URL(req.url).origin !== location.origin) return;
+  const key = req.mode === 'navigate' ? './index.html' : req;
   e.respondWith(
-    caches.open(VERSION).then(async (cache) => {
-      const key = req.mode === 'navigate' ? './index.html' : req;
-      const cached = await cache.match(key, { ignoreSearch: true });
-      const network = fetch(req)
-        .then((res) => {
-          if (res.ok) cache.put(key, res.clone());
-          return res;
-        })
-        .catch(() => cached);
-      return cached || network;
-    })
+    fetch(req, { cache: 'no-cache' })
+      .then((res) => {
+        if (res.ok) { const copy = res.clone(); caches.open(VERSION).then((c) => c.put(key, copy)); }
+        return res;
+      })
+      .catch(() => caches.open(VERSION).then((c) => c.match(key, { ignoreSearch: true })))
   );
 });

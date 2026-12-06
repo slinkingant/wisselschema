@@ -735,7 +735,7 @@ function renderMatch() {
         : `Zelf ingesteld · <a href="#" data-act="meetDefault">standaard gebruiken</a>`}</span></label>
   </div>
   ${d.home ? '' : `<label class="field">📍 Adres<input type="text" id="fAddr" value="${esc(d.address)}" placeholder="Sportpark, straat, plaats" autocomplete="street-address"></label>
-  ${d.address ? `<p style="margin:-4px 0 0"><a class="btn small ghost" href="${esc(mapsUrl(d.address))}" target="_blank" rel="noopener">🗺️ Open in Google Maps</a></p>` : ''}`}
+  <p id="mapsWrap" style="margin:-4px 0 0"${d.address ? '' : ' hidden'}><a id="mapsLink" class="btn small ghost" href="${esc(mapsUrl(d.address))}" target="_blank" rel="noopener">🗺️ Open in Google Maps</a></p>`}
   </div>`;
 
   h += `<div class="card"><h2>Wie spelen er mee?<span class="hint">tik om te selecteren</span></h2>`;
@@ -1160,7 +1160,7 @@ document.addEventListener('change', (e) => {
     if (!t.value) d.meet = defaultMeet(d.kickoff, d.home);
     save(); render();
   } else if (t.id === 'fAddr') {
-    d.address = t.value.trim(); save(); render();
+    d.address = t.value.trim(); save();
   } else if (t.id === 'optMeetHome' || t.id === 'optMeetAway') {
     db.opts = cleanOpts({ ...db.opts, [t.id === 'optMeetHome' ? 'meetHome' : 'meetAway']: t.value });
     if (d.meetAuto) d.meet = defaultMeet(d.kickoff, d.home);
@@ -1202,6 +1202,20 @@ document.addEventListener('change', (e) => {
       } catch { toast('Dit is geen geldig back-upbestand'); }
     };
     reader.readAsText(t.files[0]);
+  }
+});
+
+// Tekstvelden direct bij elke toets opslaan, zonder het scherm opnieuw op te bouwen. Zo gaat er niets verloren
+// als iemand meteen op Delen of Opslaan tikt (op iPhone verliest het invoerveld dan niet altijd eerst de focus).
+document.addEventListener('input', (e) => {
+  const t = e.target;
+  const d = draft();
+  if (t.id === 'fOpp') {
+    d.opponent = t.value; save();
+  } else if (t.id === 'fAddr') {
+    d.address = t.value.trim(); save();
+    const wrap = $('#mapsWrap');
+    if (wrap) { wrap.hidden = !d.address; $('#mapsLink').href = mapsUrl(d.address); }
   }
 });
 
