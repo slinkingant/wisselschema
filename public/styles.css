@@ -86,7 +86,7 @@ main { max-width: 820px; margin: 0 auto; padding: 16px; }
 label.field { display: block; font-size: 13px; color: var(--muted); margin-bottom: 10px; }
 label.field input, label.field select { margin-top: 4px; }
 label.field .small { display: block; margin-top: 4px; }
-input[type=text], input[type=date], input[type=number], select {
+input[type=text], input[type=date], input[type=time], input[type=number], select {
   width: 100%; font: inherit; color: var(--text);
   background: var(--bg); border: 1px solid var(--line); border-radius: 10px;
   padding: 10px 12px; min-height: 44px;
@@ -179,7 +179,7 @@ table.tbl { width: 100%; border-collapse: collapse; font-size: 14px; }
 .badge.played { background: #dff3e7; color: var(--ok); }
 @media (prefers-color-scheme: dark) { .badge.played { background: #163524; } }
 .toggle { display: inline-flex; align-items: center; gap: 8px; font-size: 14px; cursor: pointer; }
-.toggle input { width: 20px; height: 20px; accent-color: var(--red); }
+.toggle input { flex: none; width: 20px; height: 20px; accent-color: var(--red); }
 
 /* spelers */
 .plist { list-style: none; margin: 0; padding: 0; }

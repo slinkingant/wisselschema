@@ -13,7 +13,7 @@ const PRESETS = {
 };
 const LEGACY_FORMAT = { field: 6, periods: 4, periodMin: 10, blocks: 2 }; // formaat van het Excel-formulier
 // Taken en Ridder (tab Team): wastas (elke wedstrijd), spelbegeleider (thuis), rijbeurten (uit), Ridder (laatste man).
-const DEFAULT_OPTS = { wastas: true, coach: true, drive: true, ridder: true, cars: 3 };
+const DEFAULT_OPTS = { wastas: true, coach: true, drive: true, ridder: true, cars: 3, meetHome: 30, meetAway: 45 };
 
 // Fluitje (spelbegeleider): er bestaat geen fluitje-emoji, daarom een klein SVG-icoon.
 const WHISTLE = '<svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><path d="M8 8h13a1 1 0 0 1 1 1v2a1 1 0 0 1-1 1h-7.34A6 6 0 1 1 8 8z" fill="#c7cdd4" stroke="#374151" stroke-width="1.6" stroke-linejoin="round"/><circle cx="8" cy="14" r="2" fill="#374151"/><path d="M16 8V5.5" stroke="#374151" stroke-width="1.6" stroke-linecap="round"/></svg>';
@@ -36,6 +36,32 @@ function toast(msg) {
   t.classList.add('show');
   clearTimeout(toast._t);
   toast._t = setTimeout(() => t.classList.remove('show'), 2600);
+}
+
+/* ===== Tijden en adres =====
+   Speeltijd = aftrap. Aanvangstijd = hoe laat iedereen er moet zijn; standaard x minuten voor de speeltijd
+   (instelbaar bij Opties, apart voor thuis en uit), per wedstrijd zelf aan te passen. */
+const isTime = (t) => /^\d{1,2}:\d{2}$/.test(t || '');
+function minusMin(t, min) {
+  if (!isTime(t)) return '';
+  const [h, m] = t.split(':').map(Number);
+  const x = ((h * 60 + m - min) % 1440 + 1440) % 1440;
+  return `${String(Math.floor(x / 60)).padStart(2, '0')}:${String(x % 60).padStart(2, '0')}`;
+}
+const defaultMeet = (kickoff, home) => minusMin(kickoff, home ? db.opts.meetHome : db.opts.meetAway);
+const mapsUrl = (a) => 'https://www.google.com/maps/search/?api=1&query=' + encodeURIComponent(a);
+const fmtTime = (t) => (isTime(t) ? t.replace(/^0(\d)/, '$1') : '');
+// Regel met aanvangstijd, speeltijd en (uit) adres; voor historie, gedeeld schema en print.
+function timesLine(m, links = true) {
+  const parts = [];
+  if (isTime(m.meet)) parts.push(`⏰ Aanvang <b>${fmtTime(m.meet)}</b>`);
+  if (isTime(m.kickoff)) parts.push(`⚽ Speeltijd <b>${fmtTime(m.kickoff)}</b>`);
+  if (m.home === false && m.address) {
+    parts.push(links
+      ? `📍 <a href="${esc(mapsUrl(m.address))}" target="_blank" rel="noopener">${esc(m.address)}</a>`
+      : `📍 ${esc(m.address)}`);
+  }
+  return parts.join(' · ');
 }
 
 /* ===== Wedstrijdvorm ===== */
@@ -67,7 +93,8 @@ function cleanOpts(o) {
   const n = (v, lo, hi, d) => { v = Math.round(+v); return Number.isFinite(v) ? Math.min(hi, Math.max(lo, v)) : d; };
   return {
     wastas: !!o.wastas, coach: !!o.coach, drive: !!o.drive, ridder: !!o.ridder,
-    cars: n(o.cars, 1, 8, 3)
+    cars: n(o.cars, 1, 8, 3),
+    meetHome: n(o.meetHome, 0, 180, 30), meetAway: n(o.meetAway, 0, 180, 45)
   };
 }
 const sameFormat = (a, b) => a.field === b.field && a.periods === b.periods && a.periodMin === b.periodMin && a.blocks === b.blocks;
@@ -95,12 +122,15 @@ const playerById = (id) => db.players.find((p) => p.id === id);
 function newDraft() {
   return {
     id: null, date: today(), opponent: '', played: false, selected: activePlayers().map((p) => p.id), guests: [], schedule: null,
-    home: true, wastas: '', coach: '', cars: db.opts.cars, drivers: []
+    home: true, wastas: '', coach: '', cars: db.opts.cars, drivers: [],
+    kickoff: '', meet: '', meetAuto: true, address: ''
   };
 }
 // Oudere concepten aanvullen met de velden voor thuis/uit en taken.
 function fixDraft(d) {
   if (d.home === undefined) d.home = true;
+  d.kickoff ||= ''; d.meet ||= ''; d.address ||= '';
+  if (d.meetAuto === undefined) d.meetAuto = true;
   d.wastas ||= ''; d.coach ||= '';
   d.cars = Math.min(8, Math.max(1, Math.round(+d.cars) || db.opts.cars));
   d.drivers = Array.from({ length: d.cars }, (_, i) => (Array.isArray(d.drivers) && d.drivers[i]) || '');
@@ -411,6 +441,7 @@ function scheduleHTML(sc, editable) {
   h += '</div>';
   if (issues.list.length) h += `<div class="warn">⚠️ ${[...new Set(issues.list)].map(esc).join('<br>⚠️ ')}</div>`;
 
+  if (!editable) return h; // gedeeld schema: zonder tabel met speeltijden
   // Overzicht per speler voor deze wedstrijd
   h += '<div class="tablewrap" style="margin-top:14px"><table class="tbl"><thead><tr><th>Speler</th><th>Keeper</th><th class="num">Wissel</th><th class="num">Speeltijd</th>' + (hasR ? '<th class="num">Ridder</th>' : '') + '</tr></thead><tbody>';
   for (const r of roster) {
@@ -443,6 +474,7 @@ function printHTML(m) {
 
   let h = `<div class="pr-head"><div><b class="pr-title">Wisselschema ${esc(fmtDate(m.date))}${m.opponent ? ' – ' + esc(m.opponent) : ''}</b>
     <div>${fi.field} tegen ${fi.field} · ${fi.P}× ${fi.periodMin} min · wissel elke ${fmtMin(fi.blockMin)} min</div>
+    ${timesLine(m, false) ? `<div>${timesLine(m, false)}</div>` : ''}
     <div>${duties.join(' · ')}</div></div><div class="pr-club">S.V. Den Hoorn</div></div><div class="pr-periods pr-p${fi.P}">`;
 
   for (let q = 0; q < fi.P; q++) {
@@ -494,7 +526,8 @@ function encodeMatch(m) {
     k: m.keepers.map(idx),
     s: m.subs.map((blk) => blk.map(idx)),
     h: m.home === false ? 0 : 1,
-    w: idx(m.wastas), c: idx(m.coach), dv: (m.drivers || []).map(idx), cars: m.cars
+    w: idx(m.wastas), c: idx(m.coach), dv: (m.drivers || []).map(idx), cars: m.cars,
+    t: m.kickoff || '', a: m.meet || '', ad: m.home === false ? m.address || '' : ''
   };
   if (Array.isArray(m.ridder)) { payload.r = m.ridder.map(idx); payload.rm = m.ridderMin; }
   return b64urlEncode(JSON.stringify(payload));
@@ -514,7 +547,8 @@ function decodeShared(code) {
     roster, keepers: p.k.map(id), subs: p.s.map((blk) => blk.map(id)),
     ridder, ridderMin,
     home: p.h !== 0, wastas: id(p.w), coach: id(p.c),
-    drivers: (Array.isArray(p.dv) ? p.dv : []).map(id).filter(Boolean), cars: +p.cars || undefined
+    drivers: (Array.isArray(p.dv) ? p.dv : []).map(id).filter(Boolean), cars: +p.cars || undefined,
+    kickoff: isTime(p.t) ? p.t : '', meet: isTime(p.a) ? p.a : '', address: String(p.ad || '').slice(0, 200)
   };
 }
 const shareUrl = (m) => location.origin + location.pathname + '#s=' + encodeMatch(m);
@@ -552,6 +586,7 @@ function importShared(sm) {
     ridder: sm.ridder ? sm.ridder.map((id) => map[id] || '') : null, ridderMin: sm.ridderMin,
     home: sm.home, wastas: map[sm.wastas] || '', coach: map[sm.coach] || '',
     drivers: sm.drivers.map((id) => map[id] || '').filter(Boolean), cars: sm.cars,
+    kickoff: sm.kickoff, meet: sm.meet, address: sm.address,
     updatedAt: Date.now()
   };
   const existing = db.matches.findIndex((x) => x.id === m.id);
@@ -688,10 +723,20 @@ function renderMatch() {
     <label class="field">Datum<input type="date" id="fDate" value="${esc(d.date)}"></label>
     <label class="field">Tegenstander<input type="text" id="fOpp" value="${esc(d.opponent)}" placeholder="bijv. Wilhelmus JO8-2" autocomplete="off"></label>
   </div>
-  <div class="seg" style="margin-top:10px">
+  <div class="seg" style="margin:0 0 10px">
     <button class="btn small ${d.home ? '' : 'ghost'}" data-act="setHome" data-id="1">🏠 Thuis</button>
     <button class="btn small ${d.home ? 'ghost' : ''}" data-act="setHome" data-id="0">🚌 Uit</button>
-  </div></div>`;
+  </div>
+  <div class="grid2">
+    <label class="field">⚽ Speeltijd (aftrap)<input type="time" id="fKick" value="${esc(d.kickoff)}"></label>
+    <label class="field">⏰ Aanvangstijd (aanwezig)<input type="time" id="fMeet" value="${esc(d.meet)}">
+      <span class="muted small">${d.meetAuto
+        ? `Standaard ${d.home ? db.opts.meetHome : db.opts.meetAway} min voor de speeltijd (${d.home ? 'thuis' : 'uit'})`
+        : `Zelf ingesteld · <a href="#" data-act="meetDefault">standaard gebruiken</a>`}</span></label>
+  </div>
+  ${d.home ? '' : `<label class="field">📍 Adres<input type="text" id="fAddr" value="${esc(d.address)}" placeholder="Sportpark, straat, plaats" autocomplete="street-address"></label>
+  ${d.address ? `<p style="margin:-4px 0 0"><a class="btn small ghost" href="${esc(mapsUrl(d.address))}" target="_blank" rel="noopener">🗺️ Open in Google Maps</a></p>` : ''}`}
+  </div>`;
 
   h += `<div class="card"><h2>Wie spelen er mee?<span class="hint">tik om te selecteren</span></h2>`;
   if (!players.length) h += '<p class="muted">Nog geen spelers. Voeg ze toe bij <b>Team</b>.</p>';
@@ -792,8 +837,17 @@ function renderPlayers() {
 }
 
 /* ===== Scherm: Opties (wedstrijdvorm + taken en Ridder) ===== */
+function timesCard() {
+  const o = db.opts;
+  return `<div class="card"><h2>Aanvangstijd<span class="hint">standaard, per wedstrijd aan te passen</span></h2>
+    <div class="grid2">
+      <label class="field">🏠 Thuis: minuten voor de speeltijd<input type="number" id="optMeetHome" min="0" max="180" step="5" inputmode="numeric" value="${o.meetHome}"></label>
+      <label class="field">🚌 Uit: minuten voor de speeltijd<input type="number" id="optMeetAway" min="0" max="180" step="5" inputmode="numeric" value="${o.meetAway}"></label>
+    </div></div>`;
+}
+
 function renderOptions() {
-  return formatCard() + optsCard();
+  return formatCard() + timesCard() + optsCard();
 }
 
 /* ===== Scherm: Historie ===== */
@@ -808,6 +862,7 @@ function renderHistory() {
       <div class="head"><b>${esc(fmtDate(m.date))}${m.opponent ? ' – ' + esc(m.opponent) : ''}</b>
         <span class="badge ${m.played ? 'played' : ''}">${m.played ? 'Gespeeld' : 'Gepland'}</span></div>
       <div class="meta">${dutiesSummary(m)}</div>
+      ${timesLine(m) ? `<div class="meta">${timesLine(m)}</div>` : ''}
       <div class="meta">🧤 ${m.keepers.map((id, q) => `${fi.periodShort}${q + 1} ${esc(nm(id))}`).join(' · ')}</div>
       <div class="meta">👥 ${m.roster.length} spelers · ${fi.field} tegen ${fi.field}${m.roster.some((r) => r.guest) ? ' · invallers: ' + m.roster.filter((r) => r.guest).map((r) => esc(r.name)).join(', ') : ''}</div>
       <label class="toggle"><input type="checkbox" data-played="${esc(m.id)}" ${m.played ? 'checked' : ''}> Gespeeld (telt mee in statistiek)</label>
@@ -846,7 +901,7 @@ function renderShared() {
   const m = shared;
   const exists = db.matches.some((x) => x.id === m.id);
   return `<div class="banner"><span>🔗 Gedeeld schema</span></div>
-    <div class="card"><h2>${esc(fmtDate(m.date))}${m.opponent ? ' – ' + esc(m.opponent) : ''}</h2><p class="meta">${dutiesSummary(m)}</p>${scheduleHTML(m, false)}
+    <div class="card"><h2>${esc(fmtDate(m.date))}${m.opponent ? ' – ' + esc(m.opponent) : ''}</h2><p class="meta">${dutiesSummary(m)}</p>${timesLine(m) ? `<p class="meta">${timesLine(m)}</p>` : ''}${scheduleHTML(m, false)}
     <div class="actions no-print">
       <button class="btn" data-act="importShared">${exists ? '🔄 Bijwerken in mijn historie' : '💾 Opslaan in mijn historie'}</button>
       <button class="btn ghost" data-act="print">🖨️ Print</button>
@@ -866,6 +921,7 @@ function draftToMatch() {
     ridder: d.schedule.ridder ? [...d.schedule.ridder] : null, ridderMin: d.schedule.ridderMin,
     home: !!d.home, wastas: d.wastas || '', coach: d.home ? d.coach || '' : '',
     drivers: d.home ? [] : d.drivers.filter(Boolean), cars: d.cars,
+    kickoff: d.kickoff || '', meet: d.meet || '', address: d.home ? '' : (d.address || '').trim(),
     updatedAt: Date.now()
   };
 }
@@ -894,7 +950,9 @@ function openMatch(id) {
       ridder: Array.isArray(m.ridder) ? [...m.ridder] : null, ridderMin: m.ridderMin
     },
     home: m.home !== false, wastas: m.wastas || '', coach: m.coach || '',
-    cars: m.cars || Math.max(db.opts.cars, (m.drivers || []).length), drivers: [...(m.drivers || [])]
+    cars: m.cars || Math.max(db.opts.cars, (m.drivers || []).length), drivers: [...(m.drivers || [])],
+    kickoff: m.kickoff || '', meet: m.meet || '', address: m.address || '',
+    meetAuto: !m.meet || m.meet === defaultMeet(m.kickoff, m.home !== false)
   };
   fixDraft(db.draft);
   save();
@@ -968,9 +1026,13 @@ document.addEventListener('click', async (e) => {
     }
     case 'setHome':
       d.home = id === '1';
+      if (d.meetAuto) d.meet = defaultMeet(d.kickoff, d.home);
       if (!d.home) suggestDuties(d, computeStats(d.id), false);
       else if (!d.coach) suggestDuties(d, computeStats(d.id), false);
       save(); render();
+      break;
+    case 'meetDefault':
+      d.meetAuto = true; d.meet = defaultMeet(d.kickoff, d.home); save(); render();
       break;
     case 'suggestDuties':
       suggestDuties(d, computeStats(d.id), true);
@@ -1088,6 +1150,21 @@ document.addEventListener('change', (e) => {
     d.date = t.value; save();
   } else if (t.id === 'fOpp') {
     d.opponent = t.value; save();
+  } else if (t.id === 'fKick') {
+    d.kickoff = t.value;
+    if (d.meetAuto) d.meet = defaultMeet(d.kickoff, d.home);
+    save(); render();
+  } else if (t.id === 'fMeet') {
+    d.meet = t.value;
+    d.meetAuto = !t.value || t.value === defaultMeet(d.kickoff, d.home);
+    if (!t.value) d.meet = defaultMeet(d.kickoff, d.home);
+    save(); render();
+  } else if (t.id === 'fAddr') {
+    d.address = t.value.trim(); save(); render();
+  } else if (t.id === 'optMeetHome' || t.id === 'optMeetAway') {
+    db.opts = cleanOpts({ ...db.opts, [t.id === 'optMeetHome' ? 'meetHome' : 'meetAway']: t.value });
+    if (d.meetAuto) d.meet = defaultMeet(d.kickoff, d.home);
+    save(); render();
   } else if (t.id === 'fmtField') {
     setFormat({ ...db.format, field: +t.value });
   } else if (t.id === 'fmtPeriods') {

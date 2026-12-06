@@ -17,7 +17,9 @@ PWA voor het speel- en wisselschema van een jeugdteam.
   iedereen evenveel speeltijd in het veld krijgt (keepen telt niet als speeltijd); een restbeurt gaat naar wie
   historisch de meeste speeltijd per wedstrijd had. De keeper van een periode staat in die periode nooit wissel.
   Achter elkaar wissel wordt vermeden. Alleen wedstrijden gemarkeerd als *Gespeeld* tellen mee.
-- **Thuis / uit** per wedstrijd.
+- **Thuis / uit** per wedstrijd, met **speeltijd** (aftrap) en **aanvangstijd** (aanwezig). De aanvangstijd is
+  standaard x minuten voor de speeltijd, apart in te stellen voor thuis en uit (tab *Opties*), en per wedstrijd aan te
+  passen. Bij uitwedstrijden een **adres** met link naar Google Maps.
 - **Taken** (aan/uit te zetten bij *Opties → Taken en Ridder*):
   - 🧺 **Wastas**: 1 kind per wedstrijd, zelf aanwijzen; de app toont wie het minst vaak was.
   - **Spelbegeleider** (fluitje-icoon; alleen thuis) en 🚗 **rijbeurten** (alleen uit, aantal auto's standaard instelbaar en
@@ -28,6 +30,7 @@ PWA voor het speel- en wisselschema van een jeugdteam.
   de keeper of iemand die wissel staat, nooit twee keer achter elkaar. Verdeling eerlijk binnen de wedstrijd en over
   het seizoen (Ridder-minuten in de statistiek).
 - **Printen**: compact overzicht op één A4, per periode een tabel met wissels en Ridder.
+- Het gedeelde schema toont geen tabel met speeltijden per speler.
 - **Handmatig aanpassen**: elke naam is te wijzigen, fouten worden gemarkeerd.
 - **Delen** via unieke URL: het schema (incl. wedstrijdvorm) zit in de link (`#s=...`). Andere coaches openen hem en
   kunnen het in hun eigen historie opslaan.

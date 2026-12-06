@@ -1,5 +1,5 @@
 // Service worker: app werkt offline. Verhoog VERSION bij elke nieuwe release.
-const VERSION = 'wisselschema-v11';
+const VERSION = 'wisselschema-v12';
 const ASSETS = [
   './',
   './index.html',
