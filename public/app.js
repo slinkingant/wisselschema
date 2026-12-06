@@ -604,7 +604,7 @@ function render() {
   document.querySelectorAll('#tabs button').forEach((b) => b.classList.toggle('active', !shared && !sharedError && b.dataset.view === view));
   const app = $('#app');
   if (shared || sharedError) app.innerHTML = renderShared();
-  else app.innerHTML = { match: renderMatch, players: renderPlayers, history: renderHistory, stats: renderStats }[view]();
+  else app.innerHTML = { match: renderMatch, players: renderPlayers, history: renderHistory, stats: renderStats, options: renderOptions }[view]();
 }
 
 /* ===== Scherm: Wedstrijd ===== */
@@ -704,7 +704,7 @@ function optsCard() {
 function renderPlayers() {
   const st = computeStats();
   const o = db.opts;
-  let h = formatCard() + optsCard();
+  let h = '';
   h += `<div class="card"><h2>Spelerslijst<span class="hint">${activePlayers().length} spelers</span></h2>
     <p class="muted" style="margin-top:-6px">Tik op 🧤 om iemand <b>vaste keeper</b> te maken. Zijn er vaste keepers bij een wedstrijd, dan keepen alleen zij (bij meerdere eerlijk verdeeld).${o.coach ? ' 🟨 = ouder kan <b>spelbegeleider</b> zijn.' : ''}${o.drive ? ' 🚗 = ouder kan <b>rijden</b>.' : ''}</p><ul class="plist">`;
   for (const p of activePlayers()) {
@@ -729,6 +729,11 @@ function renderPlayers() {
     <div class="actions"><button class="btn ghost" data-act="export">⬇️ Back-up maken</button>
     <label class="btn ghost" style="cursor:pointer">⬆️ Back-up terugzetten<input type="file" id="importFile" accept="application/json,.json" hidden></label></div></div>`;
   return h;
+}
+
+/* ===== Scherm: Opties (wedstrijdvorm + taken en Ridder) ===== */
+function renderOptions() {
+  return formatCard() + optsCard();
 }
 
 /* ===== Scherm: Historie ===== */

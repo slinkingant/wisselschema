@@ -3,7 +3,7 @@
 PWA voor het speel- en wisselschema van een jeugdteam.
 
 ## Functies
-- **Wedstrijdvorm instelbaar** (tab *Team*): 6, 8 of 11 spelers in het veld, aantal periodes, minuten per periode
+- **Wedstrijdvorm instelbaar** (tab *Opties*): 6, 8 of 11 spelers in het veld, aantal periodes, minuten per periode
   en aantal wisselblokken per periode. Snelkeuzes:
   - 6 tegen 6: 4 × 10 min, wissel elke 5 min (zoals het Excel-formulier)
   - 8 tegen 8: 2 × 30 min, wissel elke 10 min
@@ -18,7 +18,7 @@ PWA voor het speel- en wisselschema van een jeugdteam.
   historisch de meeste speeltijd per wedstrijd had. De keeper van een periode staat in die periode nooit wissel.
   Achter elkaar wissel wordt vermeden. Alleen wedstrijden gemarkeerd als *Gespeeld* tellen mee.
 - **Thuis / uit** per wedstrijd.
-- **Taken** (aan/uit te zetten bij *Team → Taken en Ridder*):
+- **Taken** (aan/uit te zetten bij *Opties → Taken en Ridder*):
   - 🧺 **Wastas**: 1 kind per wedstrijd, zelf aanwijzen; de app toont wie het minst vaak was.
   - 🟨 **Spelbegeleider** (alleen thuis) en 🚗 **rijbeurten** (alleen uit, aantal auto's standaard instelbaar en
     per wedstrijd aan te passen). Per speler aan te vinken of de ouder spelbegeleider kan zijn / kan rijden.
