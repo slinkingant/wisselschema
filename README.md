@@ -20,7 +20,7 @@ PWA voor het speel- en wisselschema van een jeugdteam.
 - **Thuis / uit** per wedstrijd.
 - **Taken** (aan/uit te zetten bij *Opties → Taken en Ridder*):
   - 🧺 **Wastas**: 1 kind per wedstrijd, zelf aanwijzen; de app toont wie het minst vaak was.
-  - 🟨 **Spelbegeleider** (alleen thuis) en 🚗 **rijbeurten** (alleen uit, aantal auto's standaard instelbaar en
+  - **Spelbegeleider** (fluitje-icoon; alleen thuis) en 🚗 **rijbeurten** (alleen uit, aantal auto's standaard instelbaar en
     per wedstrijd aan te passen). Per speler aan te vinken of de ouder spelbegeleider kan zijn / kan rijden.
     De app stelt voor wie het minst vaak was; altijd handmatig te wijzigen.
   - Taken tellen over alle opgeslagen wedstrijden (ook geplande), zodat vooruit plannen eerlijk blijft.

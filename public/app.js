@@ -15,6 +15,9 @@ const LEGACY_FORMAT = { field: 6, periods: 4, periodMin: 10, blocks: 2 }; // for
 // Taken en Ridder (tab Team): wastas (elke wedstrijd), spelbegeleider (thuis), rijbeurten (uit), Ridder (laatste man).
 const DEFAULT_OPTS = { wastas: true, coach: true, drive: true, ridder: true, ridderMin: 5, cars: 3 };
 
+// Fluitje (spelbegeleider): er bestaat geen fluitje-emoji, daarom een klein SVG-icoon.
+const WHISTLE = '<svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><path d="M8 8h13a1 1 0 0 1 1 1v2a1 1 0 0 1-1 1h-7.34A6 6 0 1 1 8 8z" fill="#c7cdd4" stroke="#374151" stroke-width="1.6" stroke-linejoin="round"/><circle cx="8" cy="14" r="2" fill="#374151"/><path d="M16 8V5.5" stroke="#374151" stroke-width="1.6" stroke-linecap="round"/></svg>';
+
 /* ===== Hulpfuncties ===== */
 const uid = () => Math.random().toString(36).slice(2, 9) + Date.now().toString(36).slice(-4);
 const esc = (s) => String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
@@ -555,8 +558,8 @@ function dutiesCard(d, stats) {
       <span class="muted small">Minst vaak (${min}×): ${least.join(', ')}</span></label>`;
   }
   if (show.coach) {
-    h += `<label class="field">🟨 Spelbegeleider<select id="dCoach">${options(d.coach, 'sb', 'c')}</select>
-      ${reg.some((r) => r.c) ? '' : '<span class="muted small">Niemand aangevinkt bij Team (🟨)</span>'}</label>`;
+    h += `<label class="field">${WHISTLE} Spelbegeleider<select id="dCoach">${options(d.coach, 'sb', 'c')}</select>
+      ${reg.some((r) => r.c) ? '' : '<span class="muted small">Niemand aangevinkt bij Team (' + WHISTLE + ')</span>'}</label>`;
   }
   h += '</div>';
   if (show.drive) {
@@ -577,7 +580,7 @@ function dutiesSummary(m) {
   const nm = (id) => m.roster.find((r) => r.id === id)?.name;
   const parts = [m.home === false ? '🚌 Uit' : '🏠 Thuis'];
   if (nm(m.wastas)) parts.push(`🧺 ${esc(nm(m.wastas))}`);
-  if (m.home !== false && nm(m.coach)) parts.push(`🟨 ${esc(nm(m.coach))}`);
+  if (m.home !== false && nm(m.coach)) parts.push(`${WHISTLE} ${esc(nm(m.coach))}`);
   if (m.home === false) { const dr = (m.drivers || []).map(nm).filter(Boolean); if (dr.length) parts.push(`🚗 ${dr.map(esc).join(', ')}`); }
   return parts.join(' · ');
 }
@@ -692,7 +695,7 @@ function optsCard() {
   return `<div class="card"><h2>Taken en Ridder</h2>
     <div class="optlist">
       ${tg('optWastas', o.wastas, '🧺 Wastas – 1 kind per wedstrijd, zelf aanwijzen')}
-      ${tg('optCoach', o.coach, '🟨 Spelbegeleider – bij thuiswedstrijden')}
+      ${tg('optCoach', o.coach, '' + WHISTLE + ' Spelbegeleider – bij thuiswedstrijden')}
       ${tg('optDrive', o.drive, '🚗 Rijbeurten – bij uitwedstrijden')}
       ${o.drive ? `<label class="field inline">Standaard aantal auto's<input type="number" id="optCars" min="1" max="8" inputmode="numeric" value="${o.cars}"></label>` : ''}
       ${tg('optRidder', o.ridder, '🛡️ Ridder (laatste man) – rouleert tussen de veldspelers')}
@@ -706,12 +709,12 @@ function renderPlayers() {
   const o = db.opts;
   let h = '';
   h += `<div class="card"><h2>Spelerslijst<span class="hint">${activePlayers().length} spelers</span></h2>
-    <p class="muted" style="margin-top:-6px">Tik op 🧤 om iemand <b>vaste keeper</b> te maken. Zijn er vaste keepers bij een wedstrijd, dan keepen alleen zij (bij meerdere eerlijk verdeeld).${o.coach ? ' 🟨 = ouder kan <b>spelbegeleider</b> zijn.' : ''}${o.drive ? ' 🚗 = ouder kan <b>rijden</b>.' : ''}</p><ul class="plist">`;
+    <p class="muted" style="margin-top:-6px">Tik op 🧤 om iemand <b>vaste keeper</b> te maken. Zijn er vaste keepers bij een wedstrijd, dan keepen alleen zij (bij meerdere eerlijk verdeeld).${o.coach ? ' ' + WHISTLE + ' = ouder kan <b>spelbegeleider</b> zijn.' : ''}${o.drive ? ' 🚗 = ouder kan <b>rijden</b>.' : ''}</p><ul class="plist">`;
   for (const p of activePlayers()) {
     h += `<li><input type="text" value="${esc(p.name)}" data-rename="${esc(p.id)}" maxlength="30" aria-label="Naam">
       <span class="muted" title="Gespeelde wedstrijden">${st[p.id]?.m || 0}×</span>
       <button class="btn icon gk ${p.keeper ? 'on' : ''}" data-act="toggleKeeper" data-id="${esc(p.id)}" title="Vaste keeper" aria-pressed="${!!p.keeper}">🧤</button>
-      ${o.coach ? `<button class="btn icon tg ${p.coach ? 'on' : ''}" data-act="toggleCoach" data-id="${esc(p.id)}" title="Kan spelbegeleider zijn" aria-pressed="${!!p.coach}">🟨</button>` : ''}
+      ${o.coach ? `<button class="btn icon tg ${p.coach ? 'on' : ''}" data-act="toggleCoach" data-id="${esc(p.id)}" title="Kan spelbegeleider zijn" aria-pressed="${!!p.coach}">${WHISTLE}</button>` : ''}
       ${o.drive ? `<button class="btn icon tg ${p.driver ? 'on' : ''}" data-act="toggleDriver" data-id="${esc(p.id)}" title="Kan rijden" aria-pressed="${!!p.driver}">🚗</button>` : ''}
       <button class="btn icon danger" data-act="rmPlayer" data-id="${esc(p.id)}" aria-label="Verwijder ${esc(p.name)}">🗑️</button></li>`;
   }
@@ -769,14 +772,14 @@ function renderStats() {
   rows.sort((a, b) => a.p.name.localeCompare(b.p.name, 'nl'));
   let h = `<div class="card"><h2>Statistiek<span class="hint">${played} gespeelde wedstrijd${played === 1 ? '' : 'en'}</span></h2>
     <p class="muted">Alleen wedstrijden die als <b>gespeeld</b> zijn gemarkeerd tellen mee. De generator kiest keepers en wissels op basis van het gemiddelde per gespeelde wedstrijd.</p>
-    <div class="tablewrap"><table class="tbl"><thead><tr><th>Speler</th><th class="num">Wedstr.</th><th class="num">Keeper</th><th class="num">Wissel</th><th class="num">K / wedstr.</th><th class="num">W / wedstr.</th><th class="num">Min / wedstr.</th>${o.ridder ? '<th class="num">🛡️ Ridder min / wedstr.</th>' : ''}${o.wastas ? '<th class="num">🧺</th>' : ''}${o.coach ? '<th class="num">🟨</th>' : ''}${o.drive ? '<th class="num">🚗</th>' : ''}</tr></thead><tbody>`;
+    <div class="tablewrap"><table class="tbl"><thead><tr><th>Speler</th><th class="num">Wedstr.</th><th class="num">Keeper</th><th class="num">Wissel</th><th class="num">K / wedstr.</th><th class="num">W / wedstr.</th><th class="num">Min / wedstr.</th>${o.ridder ? '<th class="num">🛡️ Ridder min / wedstr.</th>' : ''}${o.wastas ? '<th class="num">🧺</th>' : ''}${o.coach ? '<th class="num">' + WHISTLE + '</th>' : ''}${o.drive ? '<th class="num">🚗</th>' : ''}</tr></thead><tbody>`;
   for (const r of rows) {
     h += `<tr><td>${esc(r.p.name)}${r.p.keeper ? ' 🧤' : ''}${r.p.archived ? ' <span class="muted">(oud)</span>' : ''}</td><td class="num">${r.m}</td><td class="num">${r.k}</td><td class="num">${r.w}</td>
       <td class="num">${r.m ? fmt1(r.k / r.m) : '–'}</td><td class="num">${r.m ? fmt1(r.w / r.m) : '–'}</td><td class="num">${r.m ? Math.round(r.min / r.m) : '–'}</td>${o.ridder ? `<td class="num">${r.m ? fmt1(r.rmin / r.m) : '–'}</td>` : ''}${o.wastas ? `<td class="num">${r.wt}</td>` : ''}${o.coach ? `<td class="num">${r.sb}</td>` : ''}${o.drive ? `<td class="num">${r.dr}</td>` : ''}</tr>`;
   }
   h += '</tbody></table></div><p class="muted" style="margin-top:10px">Keeper = aantal periodes op doel · Wissel = aantal wisselblokken aan de kant · Min = gemiddelde speeltijd in het veld (keepen telt niet mee).' +
     (o.ridder ? ' · Ridder = gemiddeld aantal minuten laatste man per gespeelde wedstrijd.' : '') +
-    (o.wastas || o.coach || o.drive ? ' · 🧺 wastas, 🟨 spelbegeleider, 🚗 rijbeurten: aantal keer, over alle opgeslagen wedstrijden (ook geplande).' : '') + '</p></div>';
+    (o.wastas || o.coach || o.drive ? ' · 🧺 wastas, ' + WHISTLE + ' spelbegeleider, 🚗 rijbeurten: aantal keer, over alle opgeslagen wedstrijden (ook geplande).' : '') + '</p></div>';
   return h;
 }
 

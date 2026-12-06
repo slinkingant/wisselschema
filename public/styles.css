@@ -118,6 +118,8 @@ input:focus, select:focus { outline: 2px solid var(--red); outline-offset: 1px; 
 label.field.inline { display: flex; align-items: center; gap: 10px; margin: 0 0 0 28px; }
 label.field.inline input { width: 80px; margin-top: 0; }
 .muted.small { font-size: 12px; }
+.ico { width: 1.15em; height: 1.15em; vertical-align: -0.2em; display: inline-block; }
+.btn.icon .ico { width: 20px; height: 20px; }
 .quarter .block.ridder .row { background: #eef3fb; }
 .chip .x.gk { font-size: 15px; filter: grayscale(1); opacity: .45; }
 .chip .x.gk.on { filter: none; opacity: 1; }
