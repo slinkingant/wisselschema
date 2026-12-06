@@ -121,6 +121,7 @@ label.field.inline input { width: 80px; margin-top: 0; }
 .ico { width: 1.15em; height: 1.15em; vertical-align: -0.2em; display: inline-block; }
 .btn.icon .ico { width: 20px; height: 20px; }
 .quarter .block.ridder .row, .quarter .block .row.rid { background: #e8f3ea; }
+.quarter .row.rid.top { background: #e8f3ea; border-top: 1px solid var(--line); padding-top: 8px; padding-bottom: 8px; }
 .chip .x.gk { font-size: 15px; filter: grayscale(1); opacity: .45; }
 .chip .x.gk.on { filter: none; opacity: 1; }
 .seg { display: flex; flex-wrap: wrap; gap: 8px; }

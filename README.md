@@ -26,9 +26,10 @@ PWA voor het speel- en wisselschema van een jeugdteam.
     per wedstrijd aan te passen). Per speler aan te vinken of de ouder spelbegeleider kan zijn / kan rijden.
     De app stelt voor wie het minst vaak was; altijd handmatig te wijzigen.
   - Taken tellen over alle opgeslagen wedstrijden (ook geplande), zodat vooruit plannen eerlijk blijft.
-- 🛡️ **Ridder (laatste man)**: rouleert tussen de veldspelers en wisselt op dezelfde momenten als de wissels; nooit
-  de keeper of iemand die wissel staat, nooit twee keer achter elkaar. Verdeling eerlijk binnen de wedstrijd en over
-  het seizoen (Ridder-minuten in de statistiek).
+- 🛡️ **Ridder (laatste man)**: rouleert tussen de veldspelers. Standaard één Ridder per kwart/helft; bij *Opties*
+  is een ander aantal minuten in te stellen. De Ridder staat zijn hele beurt in het veld (de generator houdt daar
+  rekening mee), is nooit de keeper en nooit twee beurten achter elkaar dezelfde. Verdeling eerlijk binnen de wedstrijd
+  en over het seizoen (Ridder-minuten in de statistiek).
 - **Printen**: compact overzicht op één A4, per periode een tabel met wissels en Ridder.
 - Het gedeelde schema toont geen tabel met speeltijden per speler.
 - **Handmatig aanpassen**: elke naam is te wijzigen, fouten worden gemarkeerd.

@@ -13,7 +13,7 @@ const PRESETS = {
 };
 const LEGACY_FORMAT = { field: 6, periods: 4, periodMin: 10, blocks: 2 }; // formaat van het Excel-formulier
 // Taken en Ridder (tab Team): wastas (elke wedstrijd), spelbegeleider (thuis), rijbeurten (uit), Ridder (laatste man).
-const DEFAULT_OPTS = { wastas: true, coach: true, drive: true, ridder: true, cars: 3, meetHome: 30, meetAway: 45 };
+const DEFAULT_OPTS = { wastas: true, coach: true, drive: true, ridder: true, ridderMin: 0, cars: 3, meetHome: 30, meetAway: 45 };
 
 // Fluitje (spelbegeleider): er bestaat geen fluitje-emoji, daarom een klein SVG-icoon.
 const WHISTLE = '<svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><path d="M8 8h13a1 1 0 0 1 1 1v2a1 1 0 0 1-1 1h-7.34A6 6 0 1 1 8 8z" fill="#c7cdd4" stroke="#374151" stroke-width="1.6" stroke-linejoin="round"/><circle cx="8" cy="14" r="2" fill="#374151"/><path d="M16 8V5.5" stroke="#374151" stroke-width="1.6" stroke-linecap="round"/></svg>';
@@ -93,6 +93,7 @@ function cleanOpts(o) {
   const n = (v, lo, hi, d) => { v = Math.round(+v); return Number.isFinite(v) ? Math.min(hi, Math.max(lo, v)) : d; };
   return {
     wastas: !!o.wastas, coach: !!o.coach, drive: !!o.drive, ridder: !!o.ridder,
+    ridderMin: o.ridderMin === '' || o.ridderMin == null ? 0 : n(o.ridderMin, 0, 60, 0), // 0 = één kwart/helft
     cars: n(o.cars, 1, 8, 3),
     meetHome: n(o.meetHome, 0, 180, 30), meetAway: n(o.meetAway, 0, 180, 45)
   };
@@ -187,9 +188,10 @@ function computeStats(excludeMatchId = null) {
 }
 
 /* ===== Ridder (laatste man) =====
-   De Ridder wisselt op dezelfde momenten als de wissels: één Ridder per wisselblok.
-   (Oudere schema's konden een eigen interval hebben, ridderMin; die blijven zo leesbaar. Een beurt die over een
-   wisselmoment heen loopt, mag alleen naar iemand die in al die wisselblokken in het veld staat.) */
+   Standaard is er één Ridder per kwart/helft; bij Opties kan een ander aantal minuten worden ingesteld
+   (ridderMin). Een Ridder-beurt die over een wisselmoment heen loopt, mag alleen naar iemand die in al die
+   wisselblokken in het veld staat. */
+const ridderMinFor = (fi, opts = db.opts) => (opts.ridderMin > 0 ? Math.min(opts.ridderMin, fi.periodMin) : fi.periodMin);
 function ridderSlots(fi, rm) {
   const eps = 1e-6;
   const out = [];
@@ -227,7 +229,12 @@ function assignRidder(keepers, subs, rated, fi, rm) {
     const out = [];
     for (const sl of slots) {
       let cand = rated.filter((r) => canRidder(r.id, sl, keepers, subs));
-      if (!cand.length) { out.push(''); continue; }
+      if (!cand.length) {
+        // Niemand staat het hele tijdvak in het veld: kies wie het kortst wissel staat (het schema toont een waarschuwing).
+        const off = (r) => sl.blocks.filter((b) => (subs[b] || []).includes(r.id)).length;
+        cand = rated.filter((r) => keepers[sl.q] !== r.id).sort((x, y) => off(x) - off(y)).slice(0, 1);
+        if (!cand.length) { out.push(''); continue; }
+      }
       const prev = out[out.length - 1];
       if (cand.length > 1) cand = cand.filter((r) => r.id !== prev);
       cand.sort((x, y) => mins.get(x.id) - mins.get(y.id) || tie.get(x.id) - tie.get(y.id));
@@ -267,6 +274,8 @@ function generateSchedule(roster, stats, format, opts = db.opts) {
   });
   const pool = rated.filter((r) => r.fk);
 
+  const rm = ridderMinFor(fi, opts);
+  const rSlots = opts.ridder ? ridderSlots(fi, rm) : [];
   let best = null;
   for (let attempt = 0; attempt < 600; attempt++) {
     // Keepers per periode
@@ -340,6 +349,21 @@ function generateSchedule(roster, stats, format, opts = db.opts) {
       if (q > 0 && subs[q * B - 1].includes(k)) pen += 0.3;
       if (q < P - 1 && subs[(q + 1) * B].includes(k)) pen += 0.3;
     }
+    // Ridder: per tijdvak moet er iemand zijn die het hele tijdvak in het veld staat, en liefst juist wie
+    // (historisch) het minst Ridder was, zodat het over het seizoen eerlijk blijft.
+    if (rSlots.length) {
+      const used = new Set();
+      for (const sl of rSlots) {
+        const free = rated.filter((r) => keepers[sl.q] !== r.id && !used.has(r.id));
+        const ok = free.filter((r) => canRidder(r.id, sl, keepers, subs));
+        if (!ok.length) { pen += 50; continue; }
+        const best = (list) => list.reduce((a, r) => (r.rr < a.rr ? r : a));
+        const pick = best(ok);
+        pen += (pick.rr - best(free).rr) * 8;
+        used.add(pick.id);
+        if (used.size >= rated.length - 1) used.clear();
+      }
+    }
     if (!best || pen < best.pen) best = { pen, keepers, subs };
     if (best.pen === 0 && attempt > 40) break;
   }
@@ -347,8 +371,8 @@ function generateSchedule(roster, stats, format, opts = db.opts) {
     format: { ...format },
     roster: roster.map((r) => ({ id: r.id, name: r.name, guest: !!r.guest })),
     keepers: best.keepers, subs: best.subs,
-    ridder: opts.ridder ? assignRidder(best.keepers, best.subs, rated, fi, fi.blockMin) : null,
-    ridderMin: fi.blockMin
+    ridder: opts.ridder ? assignRidder(best.keepers, best.subs, rated, fi, rm) : null,
+    ridderMin: rm
   };
 }
 
@@ -406,7 +430,9 @@ function scheduleHTML(sc, editable) {
         ? `<select data-r="${i}" class="${bad ? 'bad' : ''}" aria-label="Ridder ${pname}">${opts(sc.ridder[i])}</select>`
         : `<b class="${bad ? 'badtxt' : ''}">${esc(nm(sc.ridder[i]))}</b>`) + '</div>';
   };
-  let h = `<p class="muted" style="margin-top:-6px">${fi.field} tegen ${fi.field} · ${fi.P}× ${fi.periodMin} min · wissel elke ${fmtMin(fi.blockMin)} min${hasR && !aligned ? ` · Ridder wisselt elke ${fmtMin(sc.ridderMin)} min` : ''}</p>`;
+  const perPeriod = hasR && !aligned && slots.length === fi.P;
+  const ridderText = !hasR ? '' : aligned ? ' · Ridder wisselt mee met de wissels' : perPeriod ? ` · Ridder per ${fi.periodName.toLowerCase()}` : ` · Ridder wisselt elke ${fmtMin(sc.ridderMin)} min`;
+  let h = `<p class="muted" style="margin-top:-6px">${fi.field} tegen ${fi.field} · ${fi.P}× ${fi.periodMin} min · wissel elke ${fmtMin(fi.blockMin)} min${ridderText}</p>`;
   h += '<div class="quarters">';
   for (let q = 0; q < fi.P; q++) {
     const pname = fi.P === 1 ? 'Wedstrijd' : `${fi.periodName} ${q + 1}`;
@@ -415,6 +441,7 @@ function scheduleHTML(sc, editable) {
       (editable
         ? `<select data-k="${q}" class="${issues.k[q] ? 'bad' : ''}" aria-label="Keeper ${pname}">${opts(keepers[q])}</select>`
         : `<b class="${issues.k[q] ? 'badtxt' : ''}">${esc(nm(keepers[q]))}</b>`) + '</div>';
+    if (perPeriod) h += ridderRow(q, '🛡️ Ridder', pname).replace('class="row rid"', 'class="row rid top"');
     for (let i = 0; i < fi.B; i++) {
       const b = q * fi.B + i;
       h += `<div class="block"><div class="blabel">${fi.blockLabel(i)}</div>`;
@@ -431,7 +458,7 @@ function scheduleHTML(sc, editable) {
       const veld = roster.filter((r) => r.id !== keepers[q] && !subs[b].includes(r.id)).map((r) => esc(r.name));
       h += `<div class="veld">⚽ ${veld.join(', ')}</div></div>`;
     }
-    if (hasR && !aligned) {
+    if (hasR && !aligned && !perPeriod) {
       h += '<div class="block ridder"><div class="blabel">🛡️ Ridder (laatste man)</div>';
       slots.forEach((sl, i) => { if (sl.q === q) h += ridderRow(i, `${fmtMin(sl.a)}-${fmtMin(sl.b)} min`, `${pname} ${fmtMin(sl.a)}-${fmtMin(sl.b)} min`); });
       h += '</div>';
@@ -464,6 +491,7 @@ function printHTML(m) {
   const nm = (id) => { const r = m.roster.find((x) => x.id === id); return r ? esc(r.name) : '—'; };
   const hasR = Array.isArray(m.ridder);
   const slots = hasR ? ridderSlots(fi, m.ridderMin) : [];
+  const perPeriod = hasR && slots.length === fi.P && !ridderAligned(m, fi);
   const s = m.roster.length - fi.field;
   let same = false;
 
@@ -483,8 +511,9 @@ function printHTML(m) {
     slots.forEach((sl) => { if (sl.q === q) { cuts.add(Math.round(sl.a * 1000) / 1000); cuts.add(Math.round(sl.b * 1000) / 1000); } });
     const pts = [...cuts].sort((a, b) => a - b);
     const pname = fi.P === 1 ? 'Wedstrijd' : `${fi.periodName} ${q + 1}`;
-    h += `<table class="pr-tbl"><thead><tr><th colspan="${hasR ? 3 : 2}">${pname} <span class="pr-keeper">🧤 ${nm(m.keepers[q])}</span></th></tr>
-      <tr><th class="pr-t">Min</th><th>Wissel${s > 1 ? 's' : ''}</th>${hasR ? '<th>🛡️ Ridder</th>' : ''}</tr></thead><tbody>`;
+    const col = hasR && !perPeriod;
+    h += `<table class="pr-tbl"><thead><tr><th colspan="${col ? 3 : 2}">${pname} <span class="pr-keeper">🧤 ${nm(m.keepers[q])}${perPeriod ? ` · 🛡️ ${nm(m.ridder[q])}` : ''}</span></th></tr>
+      <tr><th class="pr-t">Min</th><th>Wissel${s > 1 ? 's' : ''}</th>${col ? '<th>🛡️ Ridder</th>' : ''}</tr></thead><tbody>`;
     let prevB = -1;
     for (let i = 0; i < pts.length - 1; i++) {
       if (pts[i + 1] - pts[i] < eps) continue;
@@ -492,7 +521,7 @@ function printHTML(m) {
       const b = q * fi.B + Math.min(fi.B - 1, Math.floor(a / fi.blockMin + eps));
       const sl = slots.findIndex((x) => x.q === q && x.a <= a + eps && a < x.b - eps);
       const subs = s === 0 ? '—' : (m.subs[b] || []).map(nm).join(', ');
-      h += `<tr class="${b !== prevB && i > 0 ? 'pr-new' : ''}"><td class="pr-t">${fmtMin(a)}-${fmtMin(e)}</td><td>${b === prevB ? (same = true, '<span class="pr-same">〃</span>') : subs}</td>${hasR ? `<td>${sl >= 0 ? nm(m.ridder[sl]) : '—'}</td>` : ''}</tr>`;
+      h += `<tr class="${b !== prevB && i > 0 ? 'pr-new' : ''}"><td class="pr-t">${fmtMin(a)}-${fmtMin(e)}</td><td>${b === prevB ? (same = true, '<span class="pr-same">〃</span>') : subs}</td>${col ? `<td>${sl >= 0 ? nm(m.ridder[sl]) : '—'}</td>` : ''}</tr>`;
       prevB = b;
     }
     h += '</tbody></table>';
@@ -801,7 +830,9 @@ function optsCard() {
       ${tg('optCoach', o.coach, '' + WHISTLE + ' Spelbegeleider – bij thuiswedstrijden')}
       ${tg('optDrive', o.drive, '🚗 Rijbeurten – bij uitwedstrijden')}
       ${o.drive ? `<label class="field inline">Standaard aantal auto's<input type="number" id="optCars" min="1" max="8" inputmode="numeric" value="${o.cars}"></label>` : ''}
-      ${tg('optRidder', o.ridder, '🛡️ Ridder (laatste man) – rouleert tussen de veldspelers, wisselt mee met de wissels')}
+      ${tg('optRidder', o.ridder, '🛡️ Ridder (laatste man) – rouleert tussen de veldspelers')}
+      ${o.ridder ? `<label class="field inline">Ridder wisselt elke<input type="number" id="optRidderMin" min="1" max="60" inputmode="numeric" placeholder="${db.format.periodMin}" value="${o.ridderMin || ''}"> min</label>
+      <p class="muted small" style="margin:-4px 0 0 28px">Leeg = één Ridder per ${fmtInfo(db.format).periodName.toLowerCase()} (nu ${db.format.periodMin} min).</p>` : ''}
     </div>
     <p class="muted" style="margin:8px 0 0">Spelbegeleider en chauffeurs worden voorgesteld op basis van wie het minst vaak was; je kunt ze altijd zelf wijzigen.</p></div>`;
 }
@@ -1137,6 +1168,9 @@ document.addEventListener('change', (e) => {
     d.coach = t.value; save(); render();
   } else if (t.id === 'dCars') {
     d.cars = t.value; fixDraft(d); suggestDuties(d, computeStats(d.id), false); save(); render();
+  } else if (t.id === 'optRidderMin') {
+    db.opts = cleanOpts({ ...db.opts, ridderMin: t.value }); save(); render();
+    toast('Genereer het schema opnieuw om de Ridder bij te werken');
   } else if (['optWastas', 'optCoach', 'optDrive', 'optRidder'].includes(t.id)) {
     const key = { optWastas: 'wastas', optCoach: 'coach', optDrive: 'drive', optRidder: 'ridder' }[t.id];
     db.opts = cleanOpts({ ...db.opts, [key]: t.checked }); save(); render();
