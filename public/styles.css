@@ -120,7 +120,7 @@ label.field.inline input { width: 80px; margin-top: 0; }
 .muted.small { font-size: 12px; }
 .ico { width: 1.15em; height: 1.15em; vertical-align: -0.2em; display: inline-block; }
 .btn.icon .ico { width: 20px; height: 20px; }
-.quarter .block.ridder .row { background: #eef3fb; }
+.quarter .block.ridder .row, .quarter .block .row.rid { background: #e8f3ea; }
 .chip .x.gk { font-size: 15px; filter: grayscale(1); opacity: .45; }
 .chip .x.gk.on { filter: none; opacity: 1; }
 .seg { display: flex; flex-wrap: wrap; gap: 8px; }
@@ -211,8 +211,9 @@ table.tbl { width: 100%; border-collapse: collapse; font-size: 14px; }
   .pr-head { display: flex; justify-content: space-between; align-items: flex-start; gap: 12px; border-bottom: 2px solid var(--red); padding-bottom: 5px; margin-bottom: 8px; line-height: 1.45; }
   .pr-title { font-size: 17px; }
   .pr-club { font-weight: 700; color: var(--red); white-space: nowrap; }
-  .pr-cols { display: grid; grid-template-columns: 1.45fr 1fr; gap: 10px; align-items: start; }
-  .pr-periods { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; align-items: start; }
+  .pr-periods { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; align-items: start; }
+  .pr-periods.pr-p1 { grid-template-columns: 1fr; }
+  .pr-periods.pr-p3 { grid-template-columns: 1fr 1fr 1fr; }
   .pr-tbl { width: 100%; border-collapse: collapse; break-inside: avoid; }
   .pr-tbl th, .pr-tbl td { border: 1px solid #bbb; padding: 3px 5px; text-align: left; vertical-align: top; }
   .pr-tbl thead tr:first-child th { background: var(--red); color: #fff; font-size: 13px; border-color: var(--red); }
@@ -221,7 +222,5 @@ table.tbl { width: 100%; border-collapse: collapse; font-size: 14px; }
   .pr-t { white-space: nowrap; width: 1%; color: #444; }
   .pr-tbl tr.pr-new td { border-top: 1.5px solid #666; }
   .pr-same { color: #999; }
-  .pr-tbl .num { text-align: right; white-space: nowrap; }
-  .pr-players thead th { background: #eee !important; color: #000 !important; border-color: #bbb !important; font-size: 11px !important; }
   .pr-note { margin: 4px 0 0; font-size: 10px; color: #555; }
 }
