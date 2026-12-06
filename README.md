@@ -23,14 +23,15 @@ PWA voor het speel- en wisselschema van een jeugdteam.
 - Werkt offline, installeerbaar op telefoon, back-up maken/terugzetten (gegevens staan alleen lokaal).
 
 ## Publicatie
-De app staat op **https://school.1394.nl/wisselschema/** (niet gelinkt vanaf de Schooltools-overzichtspagina).
+De app staat op **https://wisselschema.1394.nl/**.
 
-- `public/wisselschema/` – de app zelf (statische bestanden).
-- `wrangler.jsonc` – Cloudflare Worker `wisselschema` met alleen statische bestanden, op de route
-  `school.1394.nl/wisselschema*`. De rest van school.1394.nl wordt door het bestaande Pages-project bediend.
-- Publiceren: `npx wrangler deploy` (met Cloudflare API-token in de omgeving).
+- `public/` – de app zelf (statische bestanden).
+- `wrangler.jsonc` – Cloudflare Worker `wisselschema` met alleen statische bestanden, op het custom domain
+  `wisselschema.1394.nl`.
+- Publiceren: Cloudflare Workers Builds is gekoppeld aan deze repo; elke push naar `main` wordt automatisch gedeployed.
+  Handmatig kan ook: `npx wrangler deploy` (met Cloudflare API-token in de omgeving).
 
 ## Licentie
-MIT – zie [LICENSE](LICENSE). Het clublogo in `public/wisselschema/icons/` valt niet onder deze licentie.
+MIT – zie [LICENSE](LICENSE). Het clublogo in `public/icons/` valt niet onder deze licentie.
 
-Bij een nieuwe versie: verhoog `VERSION` in `public/wisselschema/sw.js`, zodat telefoons de update ophalen.
+Bij een nieuwe versie: verhoog `VERSION` in `public/sw.js`, zodat telefoons de update ophalen.

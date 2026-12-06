@@ -1,7 +1,6 @@
 {
-  // Cloudflare Worker met alleen statische bestanden.
-  // Draait uitsluitend op school.1394.nl/wisselschema*; de rest van school.1394.nl
-  // (Schooltools en de overzichtspagina) blijft door het bestaande Pages-project bediend.
+  // Cloudflare Worker met alleen statische bestanden, op eigen subdomein wisselschema.1394.nl.
+  // Cloudflare maakt het DNS-record en certificaat zelf aan (custom domain; zone 1394.nl staat in hetzelfde account).
   "$schema": "node_modules/wrangler/config-schema.json",
   "name": "wisselschema",
   "compatibility_date": "2025-09-01",
@@ -11,7 +10,7 @@
     "not_found_handling": "none"
   },
   "routes": [
-    { "pattern": "school.1394.nl/wisselschema*", "zone_name": "1394.nl" }
+    { "pattern": "wisselschema.1394.nl", "custom_domain": true }
   ],
   "workers_dev": false,
   "preview_urls": false
