@@ -12,6 +12,8 @@ const PRESETS = {
   11: { field: 11, periods: 2, periodMin: 35, blocks: 2, label: '11 tegen 11 (JO13 en ouder)' }
 };
 const LEGACY_FORMAT = { field: 6, periods: 4, periodMin: 10, blocks: 2 }; // formaat van het Excel-formulier
+// Taken en Ridder (tab Team): wastas (elke wedstrijd), spelbegeleider (thuis), rijbeurten (uit), Ridder (laatste man).
+const DEFAULT_OPTS = { wastas: true, coach: true, drive: true, ridder: true, ridderMin: 5, cars: 3 };
 
 /* ===== Hulpfuncties ===== */
 const uid = () => Math.random().toString(36).slice(2, 9) + Date.now().toString(36).slice(-4);
@@ -57,6 +59,14 @@ function fmtInfo(f) {
   };
 }
 const playerRange = (f) => [f.field, f.field + Math.ceil(f.field / 2)];
+function cleanOpts(o) {
+  o = { ...DEFAULT_OPTS, ...(o || {}) };
+  const n = (v, lo, hi, d) => { v = Math.round(+v); return Number.isFinite(v) ? Math.min(hi, Math.max(lo, v)) : d; };
+  return {
+    wastas: !!o.wastas, coach: !!o.coach, drive: !!o.drive, ridder: !!o.ridder,
+    ridderMin: n(o.ridderMin, 2, 30, 5), cars: n(o.cars, 1, 8, 3)
+  };
+}
 const sameFormat = (a, b) => a.field === b.field && a.periods === b.periods && a.periodMin === b.periodMin && a.blocks === b.blocks;
 
 /* ===== Opslag (alleen lokaal op dit apparaat) ===== */
@@ -69,6 +79,7 @@ function load() {
 }
 let db = load();
 db.format = cleanFormat(db.format || LEGACY_FORMAT);
+db.opts = cleanOpts(db.opts);
 function save() {
   try { localStorage.setItem(STORE_KEY, JSON.stringify(db)); }
   catch { toast('Opslaan op dit apparaat is mislukt'); }
@@ -79,27 +90,47 @@ const playerById = (id) => db.players.find((p) => p.id === id);
 
 /* ===== Concept-wedstrijd ===== */
 function newDraft() {
-  return { id: null, date: today(), opponent: '', played: false, selected: activePlayers().map((p) => p.id), guests: [], schedule: null };
+  return {
+    id: null, date: today(), opponent: '', played: false, selected: activePlayers().map((p) => p.id), guests: [], schedule: null,
+    home: true, wastas: '', coach: '', cars: db.opts.cars, drivers: []
+  };
+}
+// Oudere concepten aanvullen met de velden voor thuis/uit en taken.
+function fixDraft(d) {
+  if (d.home === undefined) d.home = true;
+  d.wastas ||= ''; d.coach ||= '';
+  d.cars = Math.min(8, Math.max(1, Math.round(+d.cars) || db.opts.cars));
+  d.drivers = Array.from({ length: d.cars }, (_, i) => (Array.isArray(d.drivers) && d.drivers[i]) || '');
+  return d;
 }
 if (!db.draft) db.draft = newDraft();
+fixDraft(db.draft);
 const draft = () => db.draft;
 
 function draftRoster() {
   const d = draft();
-  const sel = activePlayers().filter((p) => d.selected.includes(p.id)).map((p) => ({ id: p.id, name: p.name, guest: false, fk: !!p.keeper }));
+  const sel = activePlayers().filter((p) => d.selected.includes(p.id)).map((p) => ({ id: p.id, name: p.name, guest: false, fk: !!p.keeper, c: !!p.coach, dv: !!p.driver }));
   return [...sel, ...d.guests.map((g) => ({ id: g.id, name: g.name, guest: true, fk: !!g.keeper }))];
 }
 
 /* ===== Statistiek =====
    Per vaste speler: m = gespeelde wedstrijden, k = periodes op doel, w = wisselbeurten,
    min = minuten in het veld (keepen telt niet mee), kf/ff = aandeel keepen/veldtijd per wedstrijd
-   (als fractie, zodat wedstrijden met een andere wedstrijdvorm eerlijk meetellen). */
+   (als fractie, zodat wedstrijden met een andere wedstrijdvorm eerlijk meetellen).
+   rmin/rf = minuten / aandeel als Ridder (alleen gespeelde wedstrijden).
+   Taken: wt = wastas, sb = spelbegeleider, dr = rijbeurten; die tellen voor alle opgeslagen wedstrijden
+   (ook geplande), zodat bij vooruit plannen niet steeds dezelfde aan de beurt is. */
 function computeStats(excludeMatchId = null) {
   const st = {};
-  const empty = () => ({ m: 0, k: 0, w: 0, min: 0, kf: 0, ff: 0 });
+  const empty = () => ({ m: 0, k: 0, w: 0, min: 0, kf: 0, ff: 0, rmin: 0, rf: 0, wt: 0, sb: 0, dr: 0 });
   for (const p of db.players) st[p.id] = empty();
   for (const m of db.matches) {
-    if (!m.played || m.id === excludeMatchId) continue;
+    if (m.id === excludeMatchId) continue;
+    const inc = (id, key) => { if (id && st[id]) st[id][key]++; };
+    inc(m.wastas, 'wt');
+    if (m.home !== false) inc(m.coach, 'sb');
+    else (m.drivers || []).forEach((id) => inc(id, 'dr'));
+    if (!m.played) continue;
     const fi = fmtInfo(getFmt(m));
     const regular = new Set();
     for (const r of m.roster) {
@@ -110,8 +141,63 @@ function computeStats(excludeMatchId = null) {
     }
     m.keepers.forEach((id) => { if (regular.has(id)) { const s = st[id]; s.k++; s.kf += 1 / fi.P; s.ff -= 1 / fi.P; s.min -= fi.periodMin; } });
     m.subs.flat().forEach((id) => { if (regular.has(id)) { const s = st[id]; s.w++; s.ff -= 1 / fi.T; s.min -= fi.blockMin; } });
+    if (Array.isArray(m.ridder)) {
+      const slots = ridderSlots(fi, m.ridderMin);
+      m.ridder.forEach((id, i) => {
+        if (!regular.has(id) || !slots[i]) return;
+        const len = slots[i].b - slots[i].a;
+        st[id].rmin += len; st[id].rf += len / fi.total;
+      });
+    }
   }
   return st;
+}
+
+/* ===== Ridder (laatste man) =====
+   Per periode wisselt de Ridder elke ridderMin minuten (de laatste beurt van een periode kan korter zijn).
+   Een beurt die over een wisselmoment heen loopt, mag alleen naar iemand die in al die wisselblokken in het veld staat. */
+function ridderSlots(fi, rm) {
+  rm = Math.max(2, +rm || 5);
+  const eps = 1e-6;
+  const out = [];
+  for (let q = 0; q < fi.P; q++) {
+    for (let a = 0; a < fi.periodMin - eps; a += rm) {
+      const b = Math.min(a + rm, fi.periodMin);
+      const i0 = Math.floor(a / fi.blockMin + eps);
+      const i1 = Math.min(fi.B - 1, Math.ceil(b / fi.blockMin - eps) - 1);
+      const blocks = [];
+      for (let i = i0; i <= i1; i++) blocks.push(q * fi.B + i);
+      out.push({ q, a, b, blocks });
+    }
+  }
+  return out;
+}
+const canRidder = (id, sl, keepers, subs) => keepers[sl.q] !== id && sl.blocks.every((b) => !(subs[b] || []).includes(id));
+
+// Verdeel de Ridder-beurten zo gelijk mogelijk (in minuten) over de veldspelers; bij gelijke stand gaat
+// wie historisch het minst Ridder was voor. Nooit twee beurten achter elkaar als het anders kan.
+function assignRidder(keepers, subs, rated, fi, rm) {
+  const slots = ridderSlots(fi, rm);
+  let best = null;
+  for (let t = 0; t < 120; t++) {
+    const mins = new Map(rated.map((r) => [r.id, 0]));
+    const tie = new Map(rated.map((r) => [r.id, (r.rr || 0) + Math.random() * 0.03]));
+    const out = [];
+    for (const sl of slots) {
+      let cand = rated.filter((r) => canRidder(r.id, sl, keepers, subs));
+      if (!cand.length) { out.push(''); continue; }
+      const prev = out[out.length - 1];
+      if (cand.length > 1) cand = cand.filter((r) => r.id !== prev);
+      cand.sort((x, y) => mins.get(x.id) - mins.get(y.id) || tie.get(x.id) - tie.get(y.id));
+      out.push(cand[0].id);
+      mins.set(cand[0].id, mins.get(cand[0].id) + (sl.b - sl.a));
+    }
+    let cost = 0;
+    for (const r of rated) cost += mins.get(r.id) ** 2 + mins.get(r.id) * (r.rr || 0) * 20;
+    for (let i = 1; i < out.length; i++) if (out[i] && out[i] === out[i - 1]) cost += 1000;
+    if (!best || cost < best.cost) best = { cost, out };
+  }
+  return best.out;
 }
 
 /* ===== Schema-generator =====
@@ -123,7 +209,7 @@ function computeStats(excludeMatchId = null) {
    - De keeper van een periode staat in die periode nooit wissel.
    - Invallers en nieuwe spelers krijgen het teamgemiddelde, zodat ze eerlijk meedoen.
    - Twee keer achter elkaar wissel wordt zoveel mogelijk voorkomen. */
-function generateSchedule(roster, stats, format) {
+function generateSchedule(roster, stats, format, opts = db.opts) {
   const fi = fmtInfo(format);
   const { P, B, T } = fi;
   const n = roster.length;
@@ -132,9 +218,10 @@ function generateSchedule(roster, stats, format) {
   const avg = (f) => (known.length ? known.reduce((a, r) => a + f(stats[r.id]), 0) / known.length : 0);
   const avgK = avg((x) => x.kf / x.m);
   const avgF = avg((x) => x.ff / x.m);
+  const avgR = avg((x) => x.rf / x.m);
   const rated = roster.map((r) => {
     const x = !r.guest && stats[r.id];
-    return x && x.m > 0 ? { ...r, kr: x.kf / x.m, fr: x.ff / x.m } : { ...r, kr: avgK, fr: avgF };
+    return x && x.m > 0 ? { ...r, kr: x.kf / x.m, fr: x.ff / x.m, rr: x.rf / x.m } : { ...r, kr: avgK, fr: avgF, rr: avgR };
   });
   const pool = rated.filter((r) => r.fk);
 
@@ -217,7 +304,9 @@ function generateSchedule(roster, stats, format) {
   return best && {
     format: { ...format },
     roster: roster.map((r) => ({ id: r.id, name: r.name, guest: !!r.guest })),
-    keepers: best.keepers, subs: best.subs
+    keepers: best.keepers, subs: best.subs,
+    ridder: opts.ridder ? assignRidder(best.keepers, best.subs, rated, fi, opts.ridderMin) : null,
+    ridderMin: opts.ridderMin
   };
 }
 
@@ -240,6 +329,18 @@ function validate(sc) {
       else if (blk.indexOf(id) !== j) { res.s[b][j] = 1; res.list.push(`${when}: ${nm(id)} staat dubbel als wissel`); }
     });
   });
+  res.r = [];
+  if (Array.isArray(sc.ridder)) {
+    const slots = ridderSlots(fi, sc.ridderMin);
+    sc.ridder.forEach((id, i) => {
+      const sl = slots[i];
+      if (!sl) return;
+      const when = `${fi.periodName} ${sl.q + 1} (${fmtMin(sl.a)}-${fmtMin(sl.b)} min)`;
+      if (!id || !ids.has(id)) { res.r[i] = 1; res.list.push(`${when}: geen Ridder gekozen`); }
+      else if (id === sc.keepers[sl.q]) { res.r[i] = 1; res.list.push(`${when}: ${nm(id)} is keeper én Ridder`); }
+      else if (!canRidder(id, sl, sc.keepers, sc.subs)) { res.r[i] = 1; res.list.push(`${when}: ${nm(id)} staat wissel maar is Ridder`); }
+    });
+  }
   return res;
 }
 
@@ -253,7 +354,9 @@ function scheduleHTML(sc, editable) {
   const opts = (sel) => '<option value="">—</option>' + roster.map((r) =>
     `<option value="${esc(r.id)}"${r.id === sel ? ' selected' : ''}>${esc(r.name)}${r.guest ? ' (inv.)' : ''}</option>`).join('');
 
-  let h = `<p class="muted" style="margin-top:-6px">${fi.field} tegen ${fi.field} · ${fi.P}× ${fi.periodMin} min · wissel elke ${fmtMin(fi.blockMin)} min</p>`;
+  const hasR = Array.isArray(sc.ridder);
+  const slots = hasR ? ridderSlots(fi, sc.ridderMin) : [];
+  let h = `<p class="muted" style="margin-top:-6px">${fi.field} tegen ${fi.field} · ${fi.P}× ${fi.periodMin} min · wissel elke ${fmtMin(fi.blockMin)} min${hasR ? ` · Ridder wisselt elke ${fmtMin(sc.ridderMin)} min` : ''}</p>`;
   h += '<div class="quarters">';
   for (let q = 0; q < fi.P; q++) {
     const pname = fi.P === 1 ? 'Wedstrijd' : `${fi.periodName} ${q + 1}`;
@@ -277,19 +380,31 @@ function scheduleHTML(sc, editable) {
       const veld = roster.filter((r) => r.id !== keepers[q] && !subs[b].includes(r.id)).map((r) => esc(r.name));
       h += `<div class="veld">⚽ ${veld.join(', ')}</div></div>`;
     }
+    if (hasR) {
+      h += '<div class="block ridder"><div class="blabel">🛡️ Ridder (laatste man)</div>';
+      slots.forEach((sl, i) => {
+        if (sl.q !== q) return;
+        const bad = issues.r[i];
+        h += `<div class="row"><span class="lbl">${fmtMin(sl.a)}-${fmtMin(sl.b)} min</span>` +
+          (editable
+            ? `<select data-r="${i}" class="${bad ? 'bad' : ''}" aria-label="Ridder ${pname} ${fmtMin(sl.a)}-${fmtMin(sl.b)} min">${opts(sc.ridder[i])}</select>`
+            : `<b class="${bad ? 'badtxt' : ''}">${esc(nm(sc.ridder[i]))}</b>`) + '</div>';
+      });
+      h += '</div>';
+    }
     h += '</section>';
   }
   h += '</div>';
   if (issues.list.length) h += `<div class="warn">⚠️ ${[...new Set(issues.list)].map(esc).join('<br>⚠️ ')}</div>`;
 
   // Overzicht per speler voor deze wedstrijd
-  h += '<div class="tablewrap" style="margin-top:14px"><table class="tbl"><thead><tr><th>Speler</th><th>Keeper</th><th class="num">Wissel</th><th class="num">Speeltijd</th></tr></thead><tbody>';
+  h += '<div class="tablewrap" style="margin-top:14px"><table class="tbl"><thead><tr><th>Speler</th><th>Keeper</th><th class="num">Wissel</th><th class="num">Speeltijd</th>' + (hasR ? '<th class="num">Ridder</th>' : '') + '</tr></thead><tbody>';
   for (const r of roster) {
     const kq = keepers.map((id, q) => (id === r.id ? fi.periodShort + (q + 1) : null)).filter(Boolean);
     const w = subs.flat().filter((id) => id === r.id).length;
     const minutes = fi.total - kq.length * fi.periodMin - w * fi.blockMin;
     const kText = fi.P > 1 && kq.length === fi.P ? 'hele wedstrijd' : kq.join(', ');
-    h += `<tr class="${r.guest ? 'guest' : ''}"><td>${esc(r.name)}</td><td>${kText || '—'}</td><td class="num">${w}×</td><td class="num">${fmtMin(minutes)} min</td></tr>`;
+    h += `<tr class="${r.guest ? 'guest' : ''}"><td>${esc(r.name)}</td><td>${kText || '—'}</td><td class="num">${w}×</td><td class="num">${fmtMin(minutes)} min</td>${hasR ? `<td class="num">${fmtMin(sc.ridder.reduce((a, id, i) => a + (id === r.id && slots[i] ? slots[i].b - slots[i].a : 0), 0))} min</td>` : ''}</tr>`;
   }
   h += '</tbody></table></div><p class="muted" style="margin-top:6px">Speeltijd = minuten in het veld, keepen telt niet mee.</p>';
   return h;
@@ -317,8 +432,11 @@ function encodeMatch(m) {
     n: m.roster.map((r) => r.name),
     g: m.roster.map((r, i) => (r.guest ? i : -1)).filter((i) => i >= 0),
     k: m.keepers.map(idx),
-    s: m.subs.map((blk) => blk.map(idx))
+    s: m.subs.map((blk) => blk.map(idx)),
+    h: m.home === false ? 0 : 1,
+    w: idx(m.wastas), c: idx(m.coach), dv: (m.drivers || []).map(idx), cars: m.cars
   };
+  if (Array.isArray(m.ridder)) { payload.r = m.ridder.map(idx); payload.rm = m.ridderMin; }
   return b64urlEncode(JSON.stringify(payload));
 }
 function decodeShared(code) {
@@ -329,9 +447,14 @@ function decodeShared(code) {
   if (p.k.length !== fi.P || p.s.length !== fi.T) throw new Error('Schema klopt niet');
   const roster = p.n.map((name, i) => ({ id: 'x' + i, name: String(name), guest: (p.g || []).includes(i) }));
   const id = (i) => (roster[i] ? roster[i].id : '');
+  const ridderMin = cleanOpts({ ridderMin: p.rm }).ridderMin;
+  const ridder = Array.isArray(p.r) && p.r.length === ridderSlots(fi, ridderMin).length ? p.r.map(id) : null;
   return {
     id: String(p.i || uid()), date: p.d || '', opponent: p.o || '', played: !!p.p, format,
-    roster, keepers: p.k.map(id), subs: p.s.map((blk) => blk.map(id))
+    roster, keepers: p.k.map(id), subs: p.s.map((blk) => blk.map(id)),
+    ridder, ridderMin,
+    home: p.h !== 0, wastas: id(p.w), coach: id(p.c),
+    drivers: (Array.isArray(p.dv) ? p.dv : []).map(id).filter(Boolean), cars: +p.cars || undefined
   };
 }
 const shareUrl = (m) => location.origin + location.pathname + '#s=' + encodeMatch(m);
@@ -366,6 +489,9 @@ function importShared(sm) {
     id: sm.id, date: sm.date, opponent: sm.opponent, played: sm.played, format: { ...sm.format }, roster,
     keepers: sm.keepers.map((id) => map[id] || ''),
     subs: sm.subs.map((blk) => blk.map((id) => map[id] || '')),
+    ridder: sm.ridder ? sm.ridder.map((id) => map[id] || '') : null, ridderMin: sm.ridderMin,
+    home: sm.home, wastas: map[sm.wastas] || '', coach: map[sm.coach] || '',
+    drivers: sm.drivers.map((id) => map[id] || '').filter(Boolean), cars: sm.cars,
     updatedAt: Date.now()
   };
   const existing = db.matches.findIndex((x) => x.id === m.id);
@@ -373,6 +499,87 @@ function importShared(sm) {
   else db.matches.push(m);
   save();
   return { unknown, updated: existing >= 0 };
+}
+
+/* ===== Taken: wastas, spelbegeleider, rijbeurten ===== */
+// Taken gaan alleen naar vaste spelers (geen invallers) die bij deze wedstrijd zijn.
+const dutyRoster = () => draftRoster().filter((r) => !r.guest);
+function cleanDuties(d) {
+  fixDraft(d);
+  const ids = new Set(dutyRoster().map((r) => r.id));
+  if (!ids.has(d.wastas)) d.wastas = '';
+  if (!ids.has(d.coach)) d.coach = '';
+  d.drivers = d.drivers.map((id) => (ids.has(id) ? id : ''));
+}
+// Wie een taak het minst vaak had komt eerst; bij gelijke stand willekeurig.
+const leastFirst = (list, stats, key) => sortJitter(list.map((r) => ({ ...r, cnt: stats[r.id]?.[key] || 0 })), 'cnt', 0.5);
+
+// Vul spelbegeleider (thuis) en chauffeurs (uit) aan; met overwrite opnieuw kiezen.
+function suggestDuties(d, stats, overwrite) {
+  cleanDuties(d);
+  const o = db.opts;
+  const reg = dutyRoster();
+  if (o.coach && d.home && (overwrite || !d.coach)) {
+    d.coach = leastFirst(reg.filter((r) => r.c), stats, 'sb')[0]?.id || '';
+  }
+  if (o.drive && !d.home) {
+    if (overwrite) d.drivers = d.drivers.map(() => '');
+    const picks = leastFirst(reg.filter((r) => r.dv && !d.drivers.includes(r.id)), stats, 'dr').map((r) => r.id);
+    d.drivers = d.drivers.map((id) => id || picks.shift() || '');
+  }
+}
+
+function dutiesCard(d, stats) {
+  const o = db.opts;
+  const reg = dutyRoster();
+  const show = { wastas: o.wastas, coach: o.coach && d.home, drive: o.drive && !d.home };
+  if (!show.wastas && !show.coach && !show.drive) return '';
+  const cnt = (id, key) => stats[id]?.[key] || 0;
+  const options = (cur, key, flag, exclude = []) => {
+    const list = reg.filter((r) => !exclude.includes(r.id) || r.id === cur);
+    const opt = (r) => `<option value="${esc(r.id)}"${r.id === cur ? ' selected' : ''}>${esc(r.name)} (${cnt(r.id, key)}×)</option>`;
+    let h = '<option value="">—</option>';
+    if (!flag) return h + list.map(opt).join('');
+    const yes = list.filter((r) => r[flag]), no = list.filter((r) => !r[flag]);
+    if (yes.length) h += `<optgroup label="${flag === 'c' ? 'Kan spelbegeleider zijn' : 'Kan rijden'}">${yes.map(opt).join('')}</optgroup>`;
+    if (no.length) h += `<optgroup label="Overig">${no.map(opt).join('')}</optgroup>`;
+    return h;
+  };
+  let h = `<div class="card"><h2>Taken<span class="hint">${d.home ? '🏠 thuiswedstrijd' : '🚌 uitwedstrijd'} · tussen haakjes: aantal keer</span></h2>`;
+  if (!reg.length) return h + '<p class="muted">Selecteer eerst spelers.</p></div>';
+  h += '<div class="grid2">';
+  if (show.wastas) {
+    const min = Math.min(...reg.map((r) => cnt(r.id, 'wt')));
+    const least = reg.filter((r) => cnt(r.id, 'wt') === min).map((r) => esc(r.name));
+    h += `<label class="field">🧺 Wastas<select id="dWastas">${options(d.wastas, 'wt')}</select>
+      <span class="muted small">Minst vaak (${min}×): ${least.join(', ')}</span></label>`;
+  }
+  if (show.coach) {
+    h += `<label class="field">🟨 Spelbegeleider<select id="dCoach">${options(d.coach, 'sb', 'c')}</select>
+      ${reg.some((r) => r.c) ? '' : '<span class="muted small">Niemand aangevinkt bij Team (🟨)</span>'}</label>`;
+  }
+  h += '</div>';
+  if (show.drive) {
+    const able = reg.filter((r) => r.dv).length;
+    h += `<div class="grid2" style="margin-top:8px"><label class="field">🚗 Aantal auto's<input type="number" id="dCars" min="1" max="8" inputmode="numeric" value="${d.cars}"></label></div><div class="grid2">`;
+    d.drivers.forEach((id, i) => {
+      h += `<label class="field">Auto ${i + 1}<select data-drv="${i}">${options(id, 'dr', 'dv', d.drivers)}</select></label>`;
+    });
+    h += '</div>';
+    if (able < d.cars) h += `<p class="muted small">⚠️ Maar ${able} speler${able === 1 ? '' : 's'} bij deze wedstrijd ${able === 1 ? 'heeft' : 'hebben'} een rijder (🚗 bij Team).</p>`;
+  }
+  if (show.coach || show.drive) h += `<div class="actions"><button class="btn ghost small" data-act="suggestDuties">✨ Stel ${show.coach ? 'spelbegeleider' : 'chauffeurs'} voor</button></div>`;
+  return h + '</div>';
+}
+
+// Korte samenvatting van thuis/uit en taken (historie, gedeeld schema).
+function dutiesSummary(m) {
+  const nm = (id) => m.roster.find((r) => r.id === id)?.name;
+  const parts = [m.home === false ? '🚌 Uit' : '🏠 Thuis'];
+  if (nm(m.wastas)) parts.push(`🧺 ${esc(nm(m.wastas))}`);
+  if (m.home !== false && nm(m.coach)) parts.push(`🟨 ${esc(nm(m.coach))}`);
+  if (m.home === false) { const dr = (m.drivers || []).map(nm).filter(Boolean); if (dr.length) parts.push(`🚗 ${dr.map(esc).join(', ')}`); }
+  return parts.join(' · ');
 }
 
 /* ===== Navigatie ===== */
@@ -410,6 +617,7 @@ function renderMatch() {
   const okCount = n >= minP && n <= maxP;
   const players = activePlayers();
   const fkPresent = roster.filter((r) => r.fk).map((r) => r.name);
+  cleanDuties(d);
   let h = '';
 
   if (d.id) {
@@ -419,6 +627,10 @@ function renderMatch() {
   h += `<div class="card"><h2>Wedstrijd<span class="hint">${f.field} tegen ${f.field} · ${f.periods}× ${f.periodMin} min</span></h2><div class="grid2">
     <label class="field">Datum<input type="date" id="fDate" value="${esc(d.date)}"></label>
     <label class="field">Tegenstander<input type="text" id="fOpp" value="${esc(d.opponent)}" placeholder="bijv. Wilhelmus JO8-2" autocomplete="off"></label>
+  </div>
+  <div class="seg" style="margin-top:10px">
+    <button class="btn small ${d.home ? '' : 'ghost'}" data-act="setHome" data-id="1">🏠 Thuis</button>
+    <button class="btn small ${d.home ? 'ghost' : ''}" data-act="setHome" data-id="0">🚌 Uit</button>
   </div></div>`;
 
   h += `<div class="card"><h2>Wie spelen er mee?<span class="hint">tik om te selecteren</span></h2>`;
@@ -441,6 +653,8 @@ function renderMatch() {
   h += `<p class="muted" style="margin:6px 0 0">🧤 ${fkPresent.length ? `Vaste keeper${fkPresent.length > 1 ? 's' : ''}: ${fkPresent.map(esc).join(', ')}` : 'Geen vaste keeper aanwezig: het team rouleert op doel'}</p>`;
   h += `<div class="actions"><button class="btn" data-act="gen" ${okCount ? '' : 'disabled'}>${d.schedule ? '🔄 Opnieuw genereren' : '✨ Genereer schema'}</button></div>`;
   h += '</div>';
+
+  h += dutiesCard(d, computeStats(d.id));
 
   if (d.schedule) {
     h += `<div class="card"><h2>Schema<span class="hint">pas aan door een naam te kiezen</span></h2>${scheduleHTML(d.schedule, true)}
@@ -472,15 +686,33 @@ function formatCard() {
     <p class="muted" style="margin:0">Totaal ${fi.total} min · ${minP} t/m ${maxP} spelers · keeper wisselt per ${fi.P === 1 ? 'wedstrijd' : fi.periodName.toLowerCase()}.</p></div>`;
 }
 
+function optsCard() {
+  const o = db.opts;
+  const tg = (id, on, label) => `<label class="toggle"><input type="checkbox" id="${id}" ${on ? 'checked' : ''}> ${label}</label>`;
+  return `<div class="card"><h2>Taken en Ridder</h2>
+    <div class="optlist">
+      ${tg('optWastas', o.wastas, '🧺 Wastas – 1 kind per wedstrijd, zelf aanwijzen')}
+      ${tg('optCoach', o.coach, '🟨 Spelbegeleider – bij thuiswedstrijden')}
+      ${tg('optDrive', o.drive, '🚗 Rijbeurten – bij uitwedstrijden')}
+      ${o.drive ? `<label class="field inline">Standaard aantal auto's<input type="number" id="optCars" min="1" max="8" inputmode="numeric" value="${o.cars}"></label>` : ''}
+      ${tg('optRidder', o.ridder, '🛡️ Ridder (laatste man) – rouleert tussen de veldspelers')}
+      ${o.ridder ? `<label class="field inline">Ridder wisselt elke … minuten<input type="number" id="optRidderMin" min="2" max="30" inputmode="numeric" value="${o.ridderMin}"></label>` : ''}
+    </div>
+    <p class="muted" style="margin:8px 0 0">Spelbegeleider en chauffeurs worden voorgesteld op basis van wie het minst vaak was; je kunt ze altijd zelf wijzigen.</p></div>`;
+}
+
 function renderPlayers() {
   const st = computeStats();
-  let h = formatCard();
+  const o = db.opts;
+  let h = formatCard() + optsCard();
   h += `<div class="card"><h2>Spelerslijst<span class="hint">${activePlayers().length} spelers</span></h2>
-    <p class="muted" style="margin-top:-6px">Tik op 🧤 om iemand <b>vaste keeper</b> te maken. Zijn er vaste keepers bij een wedstrijd, dan keepen alleen zij (bij meerdere eerlijk verdeeld).</p><ul class="plist">`;
+    <p class="muted" style="margin-top:-6px">Tik op 🧤 om iemand <b>vaste keeper</b> te maken. Zijn er vaste keepers bij een wedstrijd, dan keepen alleen zij (bij meerdere eerlijk verdeeld).${o.coach ? ' 🟨 = ouder kan <b>spelbegeleider</b> zijn.' : ''}${o.drive ? ' 🚗 = ouder kan <b>rijden</b>.' : ''}</p><ul class="plist">`;
   for (const p of activePlayers()) {
     h += `<li><input type="text" value="${esc(p.name)}" data-rename="${esc(p.id)}" maxlength="30" aria-label="Naam">
       <span class="muted" title="Gespeelde wedstrijden">${st[p.id]?.m || 0}×</span>
       <button class="btn icon gk ${p.keeper ? 'on' : ''}" data-act="toggleKeeper" data-id="${esc(p.id)}" title="Vaste keeper" aria-pressed="${!!p.keeper}">🧤</button>
+      ${o.coach ? `<button class="btn icon tg ${p.coach ? 'on' : ''}" data-act="toggleCoach" data-id="${esc(p.id)}" title="Kan spelbegeleider zijn" aria-pressed="${!!p.coach}">🟨</button>` : ''}
+      ${o.drive ? `<button class="btn icon tg ${p.driver ? 'on' : ''}" data-act="toggleDriver" data-id="${esc(p.id)}" title="Kan rijden" aria-pressed="${!!p.driver}">🚗</button>` : ''}
       <button class="btn icon danger" data-act="rmPlayer" data-id="${esc(p.id)}" aria-label="Verwijder ${esc(p.name)}">🗑️</button></li>`;
   }
   h += `</ul><form class="addrow" data-form="player"><input type="text" id="newPlayer" placeholder="Nieuwe speler" autocomplete="off" maxlength="30"><button class="btn" type="submit">+ Toevoegen</button></form></div>`;
@@ -510,6 +742,7 @@ function renderHistory() {
     h += `<div class="card match">
       <div class="head"><b>${esc(fmtDate(m.date))}${m.opponent ? ' – ' + esc(m.opponent) : ''}</b>
         <span class="badge ${m.played ? 'played' : ''}">${m.played ? 'Gespeeld' : 'Gepland'}</span></div>
+      <div class="meta">${dutiesSummary(m)}</div>
       <div class="meta">🧤 ${m.keepers.map((id, q) => `${fi.periodShort}${q + 1} ${esc(nm(id))}`).join(' · ')}</div>
       <div class="meta">👥 ${m.roster.length} spelers · ${fi.field} tegen ${fi.field}${m.roster.some((r) => r.guest) ? ' · invallers: ' + m.roster.filter((r) => r.guest).map((r) => esc(r.name)).join(', ') : ''}</div>
       <label class="toggle"><input type="checkbox" data-played="${esc(m.id)}" ${m.played ? 'checked' : ''}> Gespeeld (telt mee in statistiek)</label>
@@ -526,16 +759,19 @@ function renderHistory() {
 function renderStats() {
   const st = computeStats();
   const played = db.matches.filter((m) => m.played).length;
-  const rows = db.players.filter((p) => !p.archived || st[p.id]?.m).map((p) => ({ p, ...(st[p.id] || { m: 0, k: 0, w: 0, min: 0 }) }));
+  const o = db.opts;
+  const rows = db.players.filter((p) => !p.archived || st[p.id]?.m || st[p.id]?.wt || st[p.id]?.sb || st[p.id]?.dr).map((p) => ({ p, ...st[p.id] }));
   rows.sort((a, b) => a.p.name.localeCompare(b.p.name, 'nl'));
   let h = `<div class="card"><h2>Statistiek<span class="hint">${played} gespeelde wedstrijd${played === 1 ? '' : 'en'}</span></h2>
     <p class="muted">Alleen wedstrijden die als <b>gespeeld</b> zijn gemarkeerd tellen mee. De generator kiest keepers en wissels op basis van het gemiddelde per gespeelde wedstrijd.</p>
-    <div class="tablewrap"><table class="tbl"><thead><tr><th>Speler</th><th class="num">Wedstr.</th><th class="num">Keeper</th><th class="num">Wissel</th><th class="num">K / wedstr.</th><th class="num">W / wedstr.</th><th class="num">Min / wedstr.</th></tr></thead><tbody>`;
+    <div class="tablewrap"><table class="tbl"><thead><tr><th>Speler</th><th class="num">Wedstr.</th><th class="num">Keeper</th><th class="num">Wissel</th><th class="num">K / wedstr.</th><th class="num">W / wedstr.</th><th class="num">Min / wedstr.</th>${o.ridder ? '<th class="num">🛡️ Ridder min / wedstr.</th>' : ''}${o.wastas ? '<th class="num">🧺</th>' : ''}${o.coach ? '<th class="num">🟨</th>' : ''}${o.drive ? '<th class="num">🚗</th>' : ''}</tr></thead><tbody>`;
   for (const r of rows) {
     h += `<tr><td>${esc(r.p.name)}${r.p.keeper ? ' 🧤' : ''}${r.p.archived ? ' <span class="muted">(oud)</span>' : ''}</td><td class="num">${r.m}</td><td class="num">${r.k}</td><td class="num">${r.w}</td>
-      <td class="num">${r.m ? fmt1(r.k / r.m) : '–'}</td><td class="num">${r.m ? fmt1(r.w / r.m) : '–'}</td><td class="num">${r.m ? Math.round(r.min / r.m) : '–'}</td></tr>`;
+      <td class="num">${r.m ? fmt1(r.k / r.m) : '–'}</td><td class="num">${r.m ? fmt1(r.w / r.m) : '–'}</td><td class="num">${r.m ? Math.round(r.min / r.m) : '–'}</td>${o.ridder ? `<td class="num">${r.m ? fmt1(r.rmin / r.m) : '–'}</td>` : ''}${o.wastas ? `<td class="num">${r.wt}</td>` : ''}${o.coach ? `<td class="num">${r.sb}</td>` : ''}${o.drive ? `<td class="num">${r.dr}</td>` : ''}</tr>`;
   }
-  h += '</tbody></table></div><p class="muted" style="margin-top:10px">Keeper = aantal periodes op doel · Wissel = aantal wisselblokken aan de kant · Min = gemiddelde speeltijd in het veld (keepen telt niet mee).</p></div>';
+  h += '</tbody></table></div><p class="muted" style="margin-top:10px">Keeper = aantal periodes op doel · Wissel = aantal wisselblokken aan de kant · Min = gemiddelde speeltijd in het veld (keepen telt niet mee).' +
+    (o.ridder ? ' · Ridder = gemiddeld aantal minuten laatste man per gespeelde wedstrijd.' : '') +
+    (o.wastas || o.coach || o.drive ? ' · 🧺 wastas, 🟨 spelbegeleider, 🚗 rijbeurten: aantal keer, over alle opgeslagen wedstrijden (ook geplande).' : '') + '</p></div>';
   return h;
 }
 
@@ -545,7 +781,7 @@ function renderShared() {
   const m = shared;
   const exists = db.matches.some((x) => x.id === m.id);
   return `<div class="banner"><span>🔗 Gedeeld schema</span></div>
-    <div class="card"><h2>${esc(fmtDate(m.date))}${m.opponent ? ' – ' + esc(m.opponent) : ''}</h2>${scheduleHTML(m, false)}
+    <div class="card"><h2>${esc(fmtDate(m.date))}${m.opponent ? ' – ' + esc(m.opponent) : ''}</h2><p class="meta">${dutiesSummary(m)}</p>${scheduleHTML(m, false)}
     <div class="actions no-print">
       <button class="btn" data-act="importShared">${exists ? '🔄 Bijwerken in mijn historie' : '💾 Opslaan in mijn historie'}</button>
       <button class="btn ghost" data-act="print">🖨️ Print</button>
@@ -561,7 +797,11 @@ function draftToMatch() {
   return {
     id: d.id || uid(), date: d.date, opponent: d.opponent.trim(), played: !!d.played,
     format: getFmt(d.schedule),
-    roster: d.schedule.roster, keepers: [...d.schedule.keepers], subs: d.schedule.subs.map((b) => [...b]), updatedAt: Date.now()
+    roster: d.schedule.roster, keepers: [...d.schedule.keepers], subs: d.schedule.subs.map((b) => [...b]),
+    ridder: d.schedule.ridder ? [...d.schedule.ridder] : null, ridderMin: d.schedule.ridderMin,
+    home: !!d.home, wastas: d.wastas || '', coach: d.home ? d.coach || '' : '',
+    drivers: d.home ? [] : d.drivers.filter(Boolean), cars: d.cars,
+    updatedAt: Date.now()
   };
 }
 function saveDraft() {
@@ -585,9 +825,13 @@ function openMatch(id) {
     schedule: {
       format: getFmt(m),
       roster: m.roster.map((r) => ({ ...r, guest: r.guest || !existing.has(r.id) })),
-      keepers: [...m.keepers], subs: m.subs.map((b) => [...b])
-    }
+      keepers: [...m.keepers], subs: m.subs.map((b) => [...b]),
+      ridder: Array.isArray(m.ridder) ? [...m.ridder] : null, ridderMin: m.ridderMin
+    },
+    home: m.home !== false, wastas: m.wastas || '', coach: m.coach || '',
+    cars: m.cars || Math.max(db.opts.cars, (m.drivers || []).length), drivers: [...(m.drivers || [])]
   };
+  fixDraft(db.draft);
   save();
   view = 'match';
   render();
@@ -624,8 +868,10 @@ document.addEventListener('click', async (e) => {
 
   switch (act) {
     case 'gen': {
-      const sc = generateSchedule(draftRoster(), computeStats(d.id), db.format);
+      const stats = computeStats(d.id);
+      const sc = generateSchedule(draftRoster(), stats, db.format);
       if (!sc) { toast('Geen geldig schema gevonden'); return; }
+      suggestDuties(d, stats, false);
       setSchedule(sc);
       toast('Schema gegenereerd');
       break;
@@ -645,6 +891,26 @@ document.addEventListener('click', async (e) => {
       if (p) { p.keeper = !p.keeper; save(); render(); toast(p.keeper ? `${p.name} is vaste keeper` : `${p.name} is geen vaste keeper meer`); }
       break;
     }
+    case 'toggleCoach':
+    case 'toggleDriver': {
+      const p = playerById(id);
+      const key = act === 'toggleCoach' ? 'coach' : 'driver';
+      if (p) {
+        p[key] = !p[key]; save(); render();
+        toast(`${p.name}: ${key === 'coach' ? 'spelbegeleider' : 'rijden'} ${p[key] ? 'aan' : 'uit'}`);
+      }
+      break;
+    }
+    case 'setHome':
+      d.home = id === '1';
+      if (!d.home) suggestDuties(d, computeStats(d.id), false);
+      else if (!d.coach) suggestDuties(d, computeStats(d.id), false);
+      save(); render();
+      break;
+    case 'suggestDuties':
+      suggestDuties(d, computeStats(d.id), true);
+      save(); render(); toast(d.home ? 'Spelbegeleider voorgesteld' : 'Chauffeurs voorgesteld');
+      break;
     case 'preset':
       setFormat(PRESETS[id]);
       toast(`Wedstrijdvorm: ${PRESETS[id].label}`);
@@ -711,7 +977,7 @@ document.addEventListener('click', async (e) => {
       clearHash(); render();
       break;
     case 'export': {
-      const data = JSON.stringify({ app: 'wisselschema', version: 2, exportedAt: new Date().toISOString(), format: db.format, players: db.players, matches: db.matches }, null, 2);
+      const data = JSON.stringify({ app: 'wisselschema', version: 3, exportedAt: new Date().toISOString(), format: db.format, opts: db.opts, players: db.players, matches: db.matches }, null, 2);
       const a = document.createElement('a');
       a.href = URL.createObjectURL(new Blob([data], { type: 'application/json' }));
       a.download = `wisselschema-backup-${today()}.json`;
@@ -734,6 +1000,27 @@ document.addEventListener('change', (e) => {
     d.schedule.keepers[+t.dataset.k] = t.value; save(); render();
   } else if (t.dataset.b !== undefined) {
     d.schedule.subs[+t.dataset.b][+t.dataset.j] = t.value; save(); render();
+  } else if (t.dataset.r !== undefined) {
+    d.schedule.ridder[+t.dataset.r] = t.value; save(); render();
+  } else if (t.dataset.drv !== undefined) {
+    d.drivers[+t.dataset.drv] = t.value; save(); render();
+  } else if (t.id === 'dWastas') {
+    d.wastas = t.value; save(); render();
+  } else if (t.id === 'dCoach') {
+    d.coach = t.value; save(); render();
+  } else if (t.id === 'dCars') {
+    d.cars = t.value; fixDraft(d); suggestDuties(d, computeStats(d.id), false); save(); render();
+  } else if (['optWastas', 'optCoach', 'optDrive', 'optRidder'].includes(t.id)) {
+    const key = { optWastas: 'wastas', optCoach: 'coach', optDrive: 'drive', optRidder: 'ridder' }[t.id];
+    db.opts = cleanOpts({ ...db.opts, [key]: t.checked }); save(); render();
+    if (key === 'ridder') toast('Genereer het schema opnieuw om de Ridder bij te werken');
+  } else if (t.id === 'optCars') {
+    db.opts = cleanOpts({ ...db.opts, cars: t.value });
+    if (!d.schedule && !d.id) { d.cars = db.opts.cars; fixDraft(d); }
+    save(); render();
+  } else if (t.id === 'optRidderMin') {
+    db.opts = cleanOpts({ ...db.opts, ridderMin: t.value }); save(); render();
+    toast('Genereer het schema opnieuw om de Ridder bij te werken');
   } else if (t.id === 'fDate') {
     d.date = t.value; save();
   } else if (t.id === 'fOpp') {
@@ -769,7 +1056,7 @@ document.addEventListener('change', (e) => {
         const data = JSON.parse(reader.result);
         if (!Array.isArray(data.players) || !Array.isArray(data.matches)) throw new Error();
         if (!confirm(`Back-up terugzetten met ${data.players.length} spelers en ${data.matches.length} wedstrijden? De huidige gegevens worden vervangen.`)) return;
-        db = { players: data.players, matches: data.matches, format: cleanFormat(data.format || LEGACY_FORMAT), draft: null };
+        db = { players: data.players, matches: data.matches, format: cleanFormat(data.format || LEGACY_FORMAT), opts: cleanOpts(data.opts), draft: null };
         db.draft = newDraft();
         save(); render(); toast('Back-up teruggezet');
       } catch { toast('Dit is geen geldig back-upbestand'); }
