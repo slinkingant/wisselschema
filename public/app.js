@@ -413,6 +413,57 @@ function scheduleHTML(sc, editable) {
   return h;
 }
 
+/* ===== Compacte printweergave (één A4) =====
+   Per periode één tabel: tijdvak, wissels en Ridder; de tijdvakken volgen zowel de wisselmomenten als de
+   Ridder-wissels. Daarnaast het overzicht per speler. Alleen zichtbaar bij afdrukken. */
+function printHTML(m) {
+  const fi = fmtInfo(getFmt(m));
+  const eps = 1e-6;
+  const nm = (id) => { const r = m.roster.find((x) => x.id === id); return r ? esc(r.name) : '—'; };
+  const hasR = Array.isArray(m.ridder);
+  const slots = hasR ? ridderSlots(fi, m.ridderMin) : [];
+  const s = m.roster.length - fi.field;
+
+  const duties = [m.home === false ? 'Uit' : 'Thuis'];
+  if (m.wastas) duties.push(`Wastas: <b>${nm(m.wastas)}</b>`);
+  if (m.home !== false && m.coach) duties.push(`Spelbegeleider: <b>${nm(m.coach)}</b>`);
+  if (m.home === false && (m.drivers || []).filter(Boolean).length) duties.push(`Rijden: <b>${m.drivers.filter(Boolean).map(nm).join(', ')}</b>`);
+
+  let h = `<div class="pr-head"><div><b class="pr-title">Wisselschema ${esc(fmtDate(m.date))}${m.opponent ? ' – ' + esc(m.opponent) : ''}</b>
+    <div>${fi.field} tegen ${fi.field} · ${fi.P}× ${fi.periodMin} min · wissel elke ${fmtMin(fi.blockMin)} min${hasR ? ` · Ridder elke ${fmtMin(m.ridderMin)} min` : ''}</div>
+    <div>${duties.join(' · ')}</div></div><div class="pr-club">S.V. Den Hoorn</div></div><div class="pr-cols"><div class="pr-periods">`;
+
+  for (let q = 0; q < fi.P; q++) {
+    const cuts = new Set([0, fi.periodMin]);
+    for (let i = 1; i < fi.B; i++) cuts.add(Math.round(i * fi.blockMin * 1000) / 1000);
+    slots.forEach((sl) => { if (sl.q === q) { cuts.add(Math.round(sl.a * 1000) / 1000); cuts.add(Math.round(sl.b * 1000) / 1000); } });
+    const pts = [...cuts].sort((a, b) => a - b);
+    const pname = fi.P === 1 ? 'Wedstrijd' : `${fi.periodName} ${q + 1}`;
+    h += `<table class="pr-tbl"><thead><tr><th colspan="${hasR ? 3 : 2}">${pname} <span class="pr-keeper">🧤 ${nm(m.keepers[q])}</span></th></tr>
+      <tr><th class="pr-t">Min</th><th>Wissel${s > 1 ? 's' : ''}</th>${hasR ? '<th>🛡️ Ridder</th>' : ''}</tr></thead><tbody>`;
+    let prevB = -1;
+    for (let i = 0; i < pts.length - 1; i++) {
+      const a = pts[i], e = pts[i + 1];
+      const b = q * fi.B + Math.min(fi.B - 1, Math.floor(a / fi.blockMin + eps));
+      const sl = slots.findIndex((x) => x.q === q && x.a <= a + eps && a < x.b - eps);
+      const subs = s === 0 ? '—' : (m.subs[b] || []).map(nm).join(', ');
+      h += `<tr class="${b !== prevB && i > 0 ? 'pr-new' : ''}"><td class="pr-t">${fmtMin(a)}-${fmtMin(e)}</td><td>${b === prevB ? '<span class="pr-same">〃</span>' : subs}</td>${hasR ? `<td>${sl >= 0 ? nm(m.ridder[sl]) : '—'}</td>` : ''}</tr>`;
+      prevB = b;
+    }
+    h += '</tbody></table>';
+  }
+  h += '</div><div class="pr-side"><table class="pr-tbl pr-players"><thead><tr><th>Speler</th><th>Keeper</th><th class="num">Wissel</th><th class="num">Speeltijd</th>' + (hasR ? '<th class="num">Ridder</th>' : '') + '</tr></thead><tbody>';
+  for (const r of m.roster) {
+    const kq = m.keepers.map((id, q) => (id === r.id ? fi.periodShort + (q + 1) : null)).filter(Boolean);
+    const w = m.subs.flat().filter((id) => id === r.id).length;
+    const minutes = fi.total - kq.length * fi.periodMin - w * fi.blockMin;
+    const rm = hasR ? m.ridder.reduce((acc, id, i) => acc + (id === r.id && slots[i] ? slots[i].b - slots[i].a : 0), 0) : 0;
+    h += `<tr><td>${esc(r.name)}${r.guest ? ' <i>(inv.)</i>' : ''}</td><td>${fi.P > 1 && kq.length === fi.P ? 'hele wedstr.' : kq.join(', ') || '—'}</td><td class="num">${w}×</td><td class="num">${fmtMin(minutes)}</td>${hasR ? `<td class="num">${fmtMin(rm)}</td>` : ''}</tr>`;
+  }
+  h += '</tbody></table><p class="pr-note">Speeltijd en Ridder in minuten; keepen telt niet als speeltijd. 〃 = zelfde wissels als erboven.</p></div></div>';
+  return `<div class="print-only">${h}</div>`;
+}
+
 /* ===== Delen via unieke URL (schema zit in de link zelf) ===== */
 function b64urlEncode(str) {
   const bytes = new TextEncoder().encode(str);
@@ -667,6 +718,7 @@ function renderMatch() {
         <button class="btn ghost" data-act="shareDraft">🔗 Delen</button>
         <button class="btn ghost" data-act="print">🖨️ Print</button>
       </div></div>`;
+    h += printHTML({ ...draftToMatch(), drivers: d.drivers });
   }
   return h;
 }
@@ -794,7 +846,7 @@ function renderShared() {
       <button class="btn" data-act="importShared">${exists ? '🔄 Bijwerken in mijn historie' : '💾 Opslaan in mijn historie'}</button>
       <button class="btn ghost" data-act="print">🖨️ Print</button>
       <button class="btn ghost" data-act="closeShared">Sluiten</button>
-    </div></div>`;
+    </div></div>${printHTML(m)}`;
 }
 
 /* ===== Acties ===== */

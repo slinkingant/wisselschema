@@ -197,8 +197,31 @@ table.tbl { width: 100%; border-collapse: collapse; font-size: 14px; }
 
 .empty { text-align: center; color: var(--muted); padding: 24px 8px; }
 
+/* Compacte printweergave: alleen bij afdrukken zichtbaar */
+.print-only { display: none; }
+@page { size: A4; margin: 10mm; }
 @media print {
   .tabs, .top button, .actions, .no-print, #toast { display: none !important; }
   body { padding: 0; background: #fff; }
   .card { box-shadow: none; border: 0; }
+  /* Is er een printweergave, dan alleen die afdrukken */
+  body:has(.print-only) .top, #app:has(.print-only) > :not(.print-only) { display: none !important; }
+  #app:has(.print-only) { padding: 0; margin: 0; max-width: none; }
+  .print-only { display: block; font-size: 12.5px; color: #000; -webkit-print-color-adjust: exact; print-color-adjust: exact; }
+  .pr-head { display: flex; justify-content: space-between; align-items: flex-start; gap: 12px; border-bottom: 2px solid var(--red); padding-bottom: 5px; margin-bottom: 8px; line-height: 1.45; }
+  .pr-title { font-size: 17px; }
+  .pr-club { font-weight: 700; color: var(--red); white-space: nowrap; }
+  .pr-cols { display: grid; grid-template-columns: 1.45fr 1fr; gap: 10px; align-items: start; }
+  .pr-periods { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; align-items: start; }
+  .pr-tbl { width: 100%; border-collapse: collapse; break-inside: avoid; }
+  .pr-tbl th, .pr-tbl td { border: 1px solid #bbb; padding: 3px 5px; text-align: left; vertical-align: top; }
+  .pr-tbl thead tr:first-child th { background: var(--red); color: #fff; font-size: 13px; border-color: var(--red); }
+  .pr-tbl thead tr + tr th { background: #eee; font-size: 11px; }
+  .pr-keeper { float: right; font-weight: 600; }
+  .pr-t { white-space: nowrap; width: 1%; color: #444; }
+  .pr-tbl tr.pr-new td { border-top: 1.5px solid #666; }
+  .pr-same { color: #999; }
+  .pr-tbl .num { text-align: right; white-space: nowrap; }
+  .pr-players thead th { background: #eee !important; color: #000 !important; border-color: #bbb !important; font-size: 11px !important; }
+  .pr-note { margin: 4px 0 0; font-size: 10px; color: #555; }
 }
