@@ -1,0 +1,5 @@
+/wisselschema/sw.js
+  Cache-Control: no-cache
+
+/wisselschema/manifest.webmanifest
+  Content-Type: application/manifest+json

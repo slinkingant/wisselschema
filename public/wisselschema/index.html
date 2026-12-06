@@ -1,0 +1,39 @@
+<!doctype html>
+<html lang="nl">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <title>Wisselschema</title>
+  <meta name="description" content="Speel- en wisselschema voor de wedstrijd">
+  <meta name="theme-color" content="#d71f26">
+  <link rel="manifest" href="manifest.webmanifest">
+  <link rel="icon" type="image/png" href="icons/favicon.png">
+  <link rel="apple-touch-icon" href="icons/apple-touch-icon.png">
+  <meta name="apple-mobile-web-app-capable" content="yes">
+  <meta name="mobile-web-app-capable" content="yes">
+  <meta name="apple-mobile-web-app-title" content="Wisselschema">
+  <link rel="stylesheet" href="styles.css">
+</head>
+<body>
+  <header class="top">
+    <img src="icons/logo.png" alt="" width="34" height="40">
+    <div class="titles">
+      <h1>Wisselschema</h1>
+      <small>S.V. Den Hoorn</small>
+    </div>
+    <button id="installBtn" class="btn small light" hidden>Installeer</button>
+  </header>
+
+  <main id="app"></main>
+
+  <nav class="tabs" id="tabs">
+    <button data-view="match" class="active"><span>⚽</span>Wedstrijd</button>
+    <button data-view="players"><span>👥</span>Team</button>
+    <button data-view="history"><span>📋</span>Historie</button>
+    <button data-view="stats"><span>📊</span>Statistiek</button>
+  </nav>
+
+  <div id="toast" role="status" aria-live="polite"></div>
+  <script src="app.js"></script>
+</body>
+</html>
